@@ -88,15 +88,15 @@ test('runner soft-timeout: 到点只提示不杀；之后可取消，结果标�
   assert.ok(r.events.some((e: any) => e.kind === 'status' && String(e.text).includes('soft-timeout')));
 });
 
-test('runner buildInvocation 抛错（workbuddy 占位）→ failed，不抛异常', async () => {
+test('runner buildInvocation 抛错（未知 engine）→ failed，不抛异常', async () => {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'desk-cwd-'));
   const logDir = mkdtempSync(path.join(os.tmpdir(), 'desk-log-'));
   const r = await runTurn(
-    { member: { id: 'workbuddy', name: 'WorkBuddy', engine: 'workbuddy', cwd }, prompt: 'hi', logDir },
+    { member: { id: 'nope', name: 'nope', engine: 'nope' as any, cwd }, prompt: 'hi', logDir },
     {},
   ).promise;
   assert.equal(r.status, 'failed');
-  assert.match(String(r.error), /待接入/);
+  assert.match(String(r.error), /未知 engine/);
 });
 
 function waitFor(pred: () => boolean, timeoutMs: number): Promise<void> {

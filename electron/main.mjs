@@ -326,12 +326,25 @@ async function finalizeTurn({ res, m, roomId, turnId, before }) {
     }
   } catch {}
 
-  const body =
-    res.status === 'done'
-      ? res.finalText
-      : res.status === 'cancelled'
-        ? res.finalText || '（已取消）'
-        : `⚠️ ${res.error || '失败'}`;
+  let status = res.status;
+  let body;
+  if (res.status === 'done') {
+    body = res.finalText;
+    if (!body) {
+      // S8：exit 0 但没有最终回答时，看事件里有没有 error（如 codebuddy 认证失败也 exit 0）
+      const errEv = [...res.events].reverse().find((e) => e.kind === 'error' && e.message);
+      if (errEv) {
+        status = 'failed';
+        body = `⚠️ ${errEv.message}`;
+      } else {
+        body = '（无输出）';
+      }
+    }
+  } else if (res.status === 'cancelled') {
+    body = res.finalText || '（已取消）';
+  } else {
+    body = `⚠️ ${res.error || '失败'}`;
+  }
   const memberMsg = {
     id: randomUUID(),
     roomId,
@@ -340,7 +353,7 @@ async function finalizeTurn({ res, m, roomId, turnId, before }) {
     text: body,
     ts: Date.now(),
     turnId,
-    status: res.status,
+    status,
     durationMs: res.durationMs,
     artifacts: arts,
   };
@@ -349,7 +362,7 @@ async function finalizeTurn({ res, m, roomId, turnId, before }) {
 
   const cur = deliveries.get(turnId);
   if (cur) {
-    cur.status = res.status;
+    cur.status = status;
     cur.text = body;
     cur.durationMs = res.durationMs;
     store.upsertDelivery({ ...cur, endedAt: Date.now(), durationMs: res.durationMs });

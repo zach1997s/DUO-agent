@@ -25,6 +25,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S5 协调者**：完成（「规划」按钮 → 协调者 dsh 出计划 JSON → 界面确认卡 → 逐条派发；`src/core/planner.ts`）
 - **S6 狗粮修复**：完成（按三方代码评审修 8 个 P0：onStart/onFinish 时机、workspace realpath、IPC 来源校验/产物白名单、单实例锁+退出清理、取消兜底、runner 健壮性、doubao result、turnId；复评新回归已再修）
 - **S7 P1 修复**：完成（async 快照、events 上限、IN 分片、AppData 拒入、doubao 权限可配、规划可取消；版本 0.4.1）
+- **S8 WorkBuddy 成员接入**：完成（官方 WorkBuddy Code CLI 2.192.0 登录后可用；`src/core/adapters/workbuddy.ts` 真实现；成员 enabled；版本 0.5.0）
 
 ## S2 结构
 
@@ -125,6 +126,18 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - `main.mjs` + UI：协调者规划 turn 可取消（`desk:cancel-plan`；规划中按钮变「取消规划」）；goal 限 8000 字
 - 测试 44/44；版本 0.4.1
 
+## S8 WorkBuddy 成员接入（2026-12-27 02:24–02:32）
+
+- **根因**：桌面版内嵌的 codebuddy 是 lite-wb 壳（无 TUI、不认桌面登录态）→ 改用官方 npm 包 `@tencent-ai/codebuddy-code`（2.192.0，全局安装）；`codebuddy` 交互里 `/login` → Chinese Site 浏览器授权成功
+- `src/core/adapters/workbuddy.ts`（替换原占位）：
+  - 命令：`cmd /c codebuddy.cmd -p --output-format stream-json [--dangerously-skip-permissions | --permission-mode X] [--resume <session_id>]`；prompt 走 stdin
+  - 事件：`system/init{session_id}` → session；`assistant.content[]` 的 text / thinking / tool_use；`user{tool_result}`；`result{is_error,result}` → final text / error
+  - `resolveCodebuddyExe()`：`CODEBUDDY_CLI` → `~/.workbuddy/binaries/node/versions/*/codebuddy.cmd`
+- `selfcheck` + `members.json`：WorkBuddy `enabled:true`（`@all` 现在 4 个成员都能派）
+- main：exit 0 但没有 finalText 且事件里有 error（如认证失败）时，记 failed 并把错误文案显示进气泡（不再显示空白「完成」）
+- 样例 `test/fixtures/workbuddy_sample.jsonl`（用户 cmd 里的真实成功输出）；测试 **45/45**
+- 注意：WorkBuddy 的沙箱会拦 `CodeBuddyExtension\Data\Public\auth\*.info` 读取，「从 WorkBuddy 里启动的 Electron」调 workbuddy 会认证失败；正常 cmd / 双击启动的打包版不受限 → 真机验证要在 cmd 里开打包版
+
 ## S1 原始内容（保留）
 
 > 本地多 agent 聊天调度台 —— 方案见 `..\方案设计\最终方案_v1.md`；本目录是 **S1 运行内核**（无 UI，Node 直接跑）。
@@ -171,5 +184,4 @@ node scripts/smoke.ts dsh "..." --new
 
 ## 还没做（后续）
 
-- WorkBuddy 成员接入（等 `CODEBUDDY_API_KEY` 或官方开放 CLI）
 - 代码签名（消除 SmartScreen 提示）、自动更新

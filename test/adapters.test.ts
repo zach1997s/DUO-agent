@@ -108,6 +108,24 @@ test('doubao: 命令行带 -C / -p - / stream-json / always_allow，续跑带 --
   assert.ok(i > 0 && a2.args[i + 1] === 'sess-9');
 });
 
-test('workbuddy: 占位适配器，调用即报未接入', () => {
-  assert.throws(() => workbuddyAdapter.buildInvocation(req(member('workbuddy'))), /待接入/);
+test('workbuddy: 真实样本（2.192.0）→ session / text / final', () => {
+  const evs = parseFile(workbuddyAdapter, 'workbuddy_sample.jsonl');
+  const sess = evs.find((e) => e.kind === 'session') as any;
+  assert.ok(sess && /^[0-9a-f-]{36}$/.test(sess.sessionId));
+  assert.ok(evs.some((e) => e.kind === 'text' && !(e as any).final));
+  assert.equal(workbuddyAdapter.extractFinal(evs), '好');
+});
+
+test('workbuddy: 命令行（cmd /c codebuddy -p stream-json -y；续跑带 --resume）', () => {
+  const m = member('workbuddy', 'D:\\ws\\wb');
+  const a1 = workbuddyAdapter.buildInvocation(req(m));
+  assert.equal(a1.command, 'cmd.exe');
+  assert.equal(a1.args[0], '/c');
+  assert.ok(a1.args.includes('-p'));
+  assert.ok(a1.args.includes('--output-format') && a1.args.includes('stream-json'));
+  assert.ok(a1.args.includes('--dangerously-skip-permissions'));
+  assert.ok(!a1.args.includes('--resume'));
+  const a2 = workbuddyAdapter.buildInvocation(req(m, { sessionId: 'sess-42' }));
+  const i = a2.args.indexOf('--resume');
+  assert.ok(i > 0 && a2.args[i + 1] === 'sess-42');
 });

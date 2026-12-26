@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import type { MemberConfig } from './types.ts';
 import { validateWorkspaceDir } from './workspace.ts';
 import { resolveCodexExe } from './adapters/codex.ts';
+import { resolveCodebuddyExe } from './adapters/workbuddy.ts';
 import { DEFAULT_DOUBAO_EXE } from './adapters/doubao.ts';
 
 export interface SelfCheckItem {
@@ -27,7 +28,7 @@ export function selfCheckMembers(members: MemberConfig[]): SelfCheckItem[] {
     if (!w.ok) messages.push(`工作区非法：${w.reason}`);
     else if (!existsSync(m.cwd)) messages.push(`工作区不存在（启动时会自动创建）：${m.cwd}`);
 
-    const exe = m.exe ?? (m.engine === 'codex' ? resolveCodexExe() : DEFAULT_EXE[m.engine]);
+    const exe = m.exe ?? (m.engine === 'codex' ? resolveCodexExe() : m.engine === 'workbuddy' ? resolveCodebuddyExe() : DEFAULT_EXE[m.engine]);
     if (exe) {
       let exists = false;
       try {

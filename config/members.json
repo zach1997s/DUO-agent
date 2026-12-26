@@ -23,7 +23,7 @@
       "name": "WorkBuddy",
       "engine": "workbuddy",
       "cwd": "D:\\workbuddykj\\多agent协同\\任务1\\调度台\\data\\workspaces\\workbuddy",
-      "enabled": false
+      "enabled": true
     }
   ]
 }
