@@ -141,6 +141,7 @@ handle('desk:init', () => ({
   messages: attachArtifacts(store.listAllMessages()),
   deliveries: [...deliveries.values()].filter((d) => d.status === 'queued' || d.status === 'running'),
   selfcheck,
+  version: app.getVersion(),
 }));
 
 handle('desk:send', (_e, payload) => sendMessage(payload));
@@ -455,8 +456,8 @@ function createWindow() {
     height: 840,
     minWidth: 960,
     minHeight: 600,
-    title: '调度台',
-    backgroundColor: '#f6f7f9',
+    title: 'DUO-agent 调度台',
+    backgroundColor: '#f2f5f8',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

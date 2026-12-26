@@ -29,6 +29,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S10 对话修正**：完成（@提及剥离后再发给成员——修 dsh「子代理树」怪回复；WorkBuddy 收到 result 即收尾——64s→几秒；版本 0.5.3）
 - **S11 轻量群聊共享上下文**：完成（发消息给成员时自动附上「其他成员近期发言」最近 6 条/每条 ≤500 字，供参考不必回应；版本 0.6.0）
 - **S12 派发→收结果→协调者汇总**：完成（「确认派发」改为一次性 IPC：逐条派发 → 等全部 turn 结束 → 收各成员回执 → 协调者 dsh 出一段「协调者汇总」消息；版本 0.7.0）
+- **v0.8 UI 重做（亮色科技风）**：完成（impeccable：浅冷灰底+细网格+深青点缀+等宽数字/编号；`design_ui/mockup_variants.html` 样片、`.impeccable.md` 设计上下文；版本 0.8.0）
 
 ## S2 结构
 
@@ -163,6 +164,14 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - `preload.cjs`：`dispatchPlan(payload)`；`App.tsx`：按钮改调新 API，派发中显示「派发中…（等回执并汇总）」并禁用；协调者消息名字/颜色特殊显示（深色「协调者」）
 - 各成员仍各自独立会话，回执为纯文本 finalText；失败/取消以「（failed：…）」形式进入回执
 - 测试 51/51（+planner summary 用例 1）
+
+## v0.8 UI 重做 · 亮色科技风（2026-12-27 03:53–04:05）
+
+- 依据 `impeccable` 技能：先出样片（`design_ui/mockup_variants.html`，截图 `shots/mockup_variants.png`）→ 用户选 B 亮色 → 写 `.impeccable.md` 设计上下文
+- `src/ui/styles.css` 全量重写（浅冷灰 `#f2f5f8` + 白面板 + 28px 细网格 + 深青 `#0e7490`；Bahnschrift / Cascadia Mono / 微软雅黑 UI）
+- `src/ui/App.tsx` 重排结构：侧栏 `DUO//AGENT` 品牌 + 版本号（来自 init.version）、`ROOMS · 房间` 编号 01/02、`AGENTS · 成员` 状态点（运行中脉冲）、底部 `x / y ONLINE` + `AHZHANGKE`；顶栏编号页签；方形等宽字头像 + 元信息行；协调者消息为左竖线 `COORDINATOR · 协调者汇总` 卡片；产物 chip；计划卡青色描边；输入区竖排「规划 / 发送」
+- 窗口标题改 `DUO-agent 调度台`、背景 `#f2f5f8`；`desk:init` 增加 `version`
+- 离线预览校验：`design_ui/_preview.cjs` + `_fakepreload.cjs`（假数据渲染 `dist-ui`）→ `shots/ui_v080.png`
 
 ## S1 原始内容（保留）
 

@@ -29,9 +29,14 @@ type SelfCheck = { id: string; name: string; engine: string; ok: boolean; messag
 type PlanAssignment = { member: string; task: string };
 type Plan = { summary: string; assignments: PlanAssignment[] };
 
-const COLORS = ['#2f6fed', '#8b5cf6', '#0e9f6e', '#e0701a', '#0891b2'];
+const COLORS = ['#0e7490', '#6d28d9', '#b45309', '#1d4ed8', '#be185d'];
+const AVA: Record<string, string> = { dsh: 'ds', codex: 'cx', doubao: 'db', workbuddy: 'wb', coordinator: '◆' };
 const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 const fmtSize = (n: number) => (n < 1024 ? `${n}B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const stLabel = (s?: string) =>
+  s === 'done' ? '完成' : s === 'cancelled' ? '已取消' : s === 'failed' ? '失败' : s === 'interrupted' ? '已中断' : '';
+const stClass = (s?: string) => (s === 'done' ? 'ok' : s === 'failed' ? 'fail' : s === 'cancelled' || s === 'interrupted' ? 'warn' : '');
 
 export default function App() {
   const [members, setMembers] = useState<Member[]>([]);
@@ -48,6 +53,7 @@ export default function App() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planning, setPlanning] = useState(false);
   const [dispatching, setDispatching] = useState(false);
+  const [version, setVersion] = useState('');
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -58,6 +64,7 @@ export default function App() {
       setRooms(s.rooms || []);
       if (s.rooms && s.rooms[0]) setRoomId(s.rooms[0].id);
       setSelfcheck(s.selfcheck || []);
+      if (s.version) setVersion(s.version);
       const map: Record<string, Delivery> = {};
       (s.deliveries || []).forEach((d: Delivery) => (map[d.turnId] = d));
       setActive(map);
@@ -100,10 +107,11 @@ export default function App() {
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, active, roomId]);
+  }, [messages, active, roomId, tab]);
 
   const nameOf = (id?: string) => (id === 'coordinator' ? '协调者' : members.find((m) => m.id === id)?.name || id || '');
   const colorOf = (id?: string) => (id === 'coordinator' ? '#1f2937' : COLORS[Math.max(0, members.findIndex((m) => m.id === id)) % COLORS.length]);
+  const avaOf = (id?: string) => (id && AVA[id]) || (id || '').slice(0, 2);
 
   const shown = useMemo(
     () =>
@@ -119,9 +127,7 @@ export default function App() {
     const mm = /@([A-Za-z0-9_\u4e00-\u9fa5-]*)$/.exec(draft);
     if (!mm) return null;
     const q = mm[1].toLowerCase();
-    const list = members.filter(
-      (x) => x.enabled && (x.id.toLowerCase().includes(q) || x.name.toLowerCase().includes(q)),
-    );
+    const list = members.filter((x) => x.enabled && (x.id.toLowerCase().includes(q) || x.name.toLowerCase().includes(q)));
     return { mm, list };
   }, [draft, members]);
 
@@ -195,27 +201,40 @@ export default function App() {
 
   const activeList = Object.values(active).filter((d) => tab === 'all' || d.memberId === tab);
   const isBusy = (id: string) => Object.values(active).some((d) => d.memberId === id);
+  const enabledMembers = members.filter((m) => m.enabled);
 
   return (
     <div className="app">
       <aside className="side">
-        <div className="brand">调度台</div>
+        <div className="side-head">
+          <div className="brand">
+            <span className="mk" />
+            <span>
+              DUO<em>//</em>AGENT
+            </span>
+          </div>
+          <div className="ver">{version ? `v${version}` : ''}</div>
+        </div>
 
-        <div className="sec">房间</div>
-        {rooms.map((r) => (
-          <button
-            key={r.id}
-            className={'room-item' + (r.id === roomId ? ' on' : '')}
-            onClick={() => {
-              setRoomId(r.id);
-              setTab('all');
-            }}
-          >
-            {r.name}
-          </button>
-        ))}
-        <div className="new-room">
+        <div className="sec">ROOMS · 房间</div>
+        <div className="rooms">
+          {rooms.map((r, i) => (
+            <button
+              key={r.id}
+              className={'room' + (r.id === roomId ? ' on' : '')}
+              onClick={() => {
+                setRoomId(r.id);
+                setTab('all');
+              }}
+            >
+              <span className="idx">{pad2(i + 1)}</span>
+              <span className="rname">{r.name}</span>
+            </button>
+          ))}
+        </div>
+        <div className="newroom">
           <input
+            className="in"
             value={newRoom}
             onChange={(e) => setNewRoom(e.target.value)}
             onKeyDown={(e) => {
@@ -223,33 +242,42 @@ export default function App() {
             }}
             placeholder="新房间名…"
           />
-          <button onClick={createRoom}>＋</button>
+          <button className="plus" onClick={createRoom} title="新建房间">
+            +
+          </button>
         </div>
 
-        <div className="sec">成员</div>
+        <div className="sec">AGENTS · 成员</div>
         {members.map((m) => (
           <div key={m.id} className={'member' + (m.enabled ? '' : ' off')}>
-            <span className="dot" style={{ background: m.enabled ? colorOf(m.id) : '#c3c8d0' }} />
-            <span className="mname">{m.name}</span>
-            <span className="mstate">{m.enabled ? (isBusy(m.id) ? '运行中' : '空闲') : '未启用'}</span>
+            <span className={'dot ' + (!m.enabled ? 'off' : isBusy(m.id) ? 'run' : 'ok')} />
+            <span className="nm">{m.name}</span>
+            <span className={'st' + (m.enabled && isBusy(m.id) ? ' run' : '')}>{m.enabled ? (isBusy(m.id) ? '运行中' : '空闲') : '未启用'}</span>
           </div>
         ))}
-        <div className="tip">输入框里打 @ 选成员；@all 广播；无 @ 不发送给任何人（成员页签里默认发给该成员）。</div>
-        <div className="sig">AHzhangke</div>
+
+        <div className="sidefoot">
+          <div className="tip">打 @ 选成员 · @all 广播 · 无 @ 不发（成员页签里默认发给该成员）</div>
+          <div className="rowf">
+            <span>
+              {enabledMembers.length} / {members.length} ONLINE
+            </span>
+            <span className="sig">AHZHANGKE</span>
+          </div>
+        </div>
       </aside>
 
       <main className="main">
         <header className="tabs">
-          <button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>
-            群聊
+          <button className={'tab' + (tab === 'all' ? ' on' : '')} onClick={() => setTab('all')}>
+            <span className="n">00</span>群聊
           </button>
-          {members
-            .filter((m) => m.enabled)
-            .map((m) => (
-              <button key={m.id} className={tab === m.id ? 'on' : ''} onClick={() => setTab(m.id)}>
-                {m.name}
-              </button>
-            ))}
+          {enabledMembers.map((m, i) => (
+            <button key={m.id} className={'tab' + (tab === m.id ? ' on' : '')} onClick={() => setTab(m.id)}>
+              <span className="n">{pad2(i + 1)}</span>
+              {m.name}
+            </button>
+          ))}
         </header>
 
         {selfcheck.some((x) => !x.ok) && (
@@ -266,73 +294,74 @@ export default function App() {
 
         <div className="list" ref={listRef}>
           {shown.length === 0 && activeList.length === 0 && (
-            <div className="empty">还没有消息。试试：@dsh 你好</div>
+            <div className="empty">
+              <span className="line">// no messages yet</span>
+              还没有消息。试试：@dsh 你好
+            </div>
           )}
-          {shown.map((m) =>
-            m.sender === 'user' ? (
-              <div key={m.id} className="row user">
-                <div className="bubble user">{m.text}</div>
-              </div>
-            ) : (
+
+          {shown.map((m) => {
+            if (m.sender === 'user') {
+              return (
+                <div key={m.id} className="row user">
+                  <div className="bub u">{m.text}</div>
+                </div>
+              );
+            }
+            const isCoord = m.memberId === 'coordinator';
+            return (
               <div key={m.id} className="row">
-                <div className="ava" style={{ background: colorOf(m.memberId) }}>
-                  {nameOf(m.memberId).slice(0, 1)}
+                <div className="ava" style={{ color: colorOf(m.memberId) }}>
+                  {avaOf(m.memberId)}
                 </div>
                 <div className="body">
                   <div className="meta">
-                    <span>{nameOf(m.memberId)}</span>
-                    <span className={'st ' + (m.status || '')}>
-                      {m.status === 'done'
-                        ? '完成'
-                        : m.status === 'cancelled'
-                          ? '已取消'
-                          : m.status === 'failed'
-                            ? '失败'
-                            : m.status === 'interrupted'
-                              ? '已中断'
-                              : ''}
-                    </span>
-                    {m.durationMs ? <span className="dur">{(m.durationMs / 1000).toFixed(1)}s</span> : null}
+                    <span className="nm">{nameOf(m.memberId)}</span>
+                    <span className={'st ' + stClass(m.status)}>{stLabel(m.status)}</span>
+                    {m.durationMs ? <span className="t">{(m.durationMs / 1000).toFixed(1)}s</span> : null}
                     {m.turnId ? (
-                      <button className="logbtn" onClick={() => showLog(m)}>
+                      <button className="btn" onClick={() => showLog(m)}>
                         日志
                       </button>
                     ) : null}
                   </div>
-                  <div className={'bubble member' + (m.status === 'failed' ? ' bad' : '')}>{m.text}</div>
+                  {isCoord ? (
+                    <div className="coord">
+                      <div className="hh">COORDINATOR · 协调者汇总</div>
+                      <div className="ctext">{m.text.replace(/^【协调者汇总】\s*/, '')}</div>
+                    </div>
+                  ) : (
+                    <div className={'bub m' + (m.status === 'failed' ? ' bad' : '')}>{m.text}</div>
+                  )}
                   {m.artifacts && m.artifacts.length > 0 && (
                     <div className="arts">
                       {m.artifacts.map((a) => (
-                        <button
-                          key={a.path}
-                          className="art"
-                          title={a.path}
-                          onClick={() => (window as any).desk.openArtifact({ path: a.path })}
-                        >
-                          📄 {baseName(a.path)} · {fmtSize(a.size)}
+                        <button key={a.path} className="chip" title={a.path} onClick={() => (window as any).desk.openArtifact({ path: a.path })}>
+                          ▤ {baseName(a.path)} · {fmtSize(a.size)}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
               </div>
-            ),
-          )}
+            );
+          })}
+
           {activeList.map((d) => (
             <div key={d.turnId} className="row">
-              <div className="ava" style={{ background: colorOf(d.memberId) }}>
-                {nameOf(d.memberId).slice(0, 1)}
+              <div className="ava" style={{ color: colorOf(d.memberId) }}>
+                {avaOf(d.memberId)}
               </div>
               <div className="body">
                 <div className="meta">
-                  <span>{nameOf(d.memberId)}</span>
-                  <span className="running">运行中…</span>
+                  <span className="nm">{nameOf(d.memberId)}</span>
+                  <span className="run">运行中…</span>
                   {d.tool ? <span className="tool">{d.tool}</span> : null}
-                  <button className="cancel" onClick={() => (window as any).desk.cancel(d.turnId)}>
+                  <button className="btn" onClick={() => (window as any).desk.cancel(d.turnId)}>
                     取消
                   </button>
                 </div>
-                <div className="bubble member dim">{d.text || '思考中…'}</div>
+                <div className="bub m dim">{d.text || '思考中…'}</div>
               </div>
             </div>
           ))}
@@ -341,28 +370,31 @@ export default function App() {
         {err && <div className="err">{err}</div>}
 
         {plan && (
-          <div className="plan-card">
-            <div className="plan-h">
-              <span>协调者计划{plan.summary ? `：${plan.summary}` : ''}</span>
-              <button onClick={() => setPlan(null)}>放弃</button>
+          <div className="plan">
+            <div className="ph">
+              <span>
+                <b>协调者计划</b>
+                {plan.summary ? `：${plan.summary}` : ''}
+              </span>
+              <button className="x" onClick={() => setPlan(null)}>
+                放弃
+              </button>
             </div>
             {plan.assignments.map((a, i) => (
-              <div key={i} className="plan-item">
-                <span className="plan-tag" style={{ background: colorOf(a.member) }}>
-                  {nameOf(a.member)}
-                </span>
-                <span className="plan-task">{a.task}</span>
+              <div key={i} className="pitem">
+                <span className="tag">{nameOf(a.member)}</span>
+                <span>{a.task}</span>
               </div>
             ))}
-            <div className="plan-foot">
-              <button className="plan-go" onClick={dispatchPlan} disabled={dispatching}>
+            <div className="prow">
+              <button className="go" onClick={dispatchPlan} disabled={dispatching}>
                 {dispatching ? '派发中…（等回执并汇总）' : `确认派发（${plan.assignments.length} 条）`}
               </button>
             </div>
           </div>
         )}
 
-        <div className="composer">
+        <div className="comp">
           {suggestion && suggestion.list.length > 0 && (
             <div className="sugg">
               {suggestion.list.map((m) => (
@@ -373,6 +405,7 @@ export default function App() {
             </div>
           )}
           <textarea
+            className="ta"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -383,15 +416,15 @@ export default function App() {
             }}
             placeholder="输入消息，@dsh / @codex / @豆包 / @all …（Enter 发送，Shift+Enter 换行）"
           />
-          <div className="composer-btns">
+          <div className="cbtns">
             <button
-              className="planbtn"
+              className="cbtn planb"
               onClick={() => (planning ? (window as any).desk.cancelPlan() : makePlan())}
               title="让协调者把输入框里的目标拆成分派计划（规划中再点可取消）"
             >
               {planning ? '取消规划' : '规划'}
             </button>
-            <button className="send" onClick={send}>
+            <button className="cbtn pri" onClick={send}>
               发送
             </button>
           </div>
@@ -399,13 +432,13 @@ export default function App() {
       </main>
 
       {logView && (
-        <div className="modal-mask" onClick={() => setLogView(null)}>
+        <div className="mask" onClick={() => setLogView(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-h">
+            <div className="mh">
               <span>{logView.title}</span>
               <button onClick={() => setLogView(null)}>关闭</button>
             </div>
-            <pre className="modal-body">{logView.text}</pre>
+            <pre className="mb">{logView.text}</pre>
           </div>
         </div>
       )}
