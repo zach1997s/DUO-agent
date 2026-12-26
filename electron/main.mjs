@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { Scheduler } from '../dist/core/queue.js';
 import { DeskStore } from '../dist/core/store.js';
 import { parseMentions, stripMentions } from '../dist/core/router.js';
@@ -26,11 +26,37 @@ if (!gotLock) {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PACKAGED = app.isPackaged;
-const DATA = PACKAGED ? path.join(app.getPath('userData'), 'data') : path.join(ROOT, 'data');
+
+// S13：打包版数据跟着安装目录走（<安装目录>\data，绿色便携）；安装目录不可写则回退 userData
+function resolveDataDir() {
+  if (!PACKAGED) return path.join(ROOT, 'data');
+  const portable = path.join(path.dirname(app.getPath('exe')), 'data');
+  try {
+    mkdirSync(path.join(portable, 'logs'), { recursive: true });
+    return portable;
+  } catch {
+    return path.join(app.getPath('userData'), 'data');
+  }
+}
+const DATA = resolveDataDir();
 const LOGS = path.join(DATA, 'logs');
 const DB_FILE = path.join(DATA, 'desk.db');
 
 mkdirSync(LOGS, { recursive: true });
+
+// 首次升级：新数据目录还没有 desk.db 时，把老位置（%APPDATA%\duo-agent-desk\data）的数据拷过来
+try {
+  if (PACKAGED) {
+    const legacy = path.join(app.getPath('userData'), 'data');
+    if (legacy.toLowerCase() !== DATA.toLowerCase() && !existsSync(DB_FILE) && existsSync(path.join(legacy, 'desk.db'))) {
+      cpSync(legacy, DATA, { recursive: true });
+      console.log('[migrate] 已把旧数据拷到', DATA);
+    }
+  }
+} catch (e) {
+  console.warn('[migrate] 旧数据迁移失败（忽略）', e && e.message);
+}
+console.log('[data]', DATA);
 
 // S6：members.json 容错（缺失/截断时回退内置默认成员，不再闪退）
 function loadMembersConfig() {

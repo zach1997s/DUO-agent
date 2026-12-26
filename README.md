@@ -4,6 +4,8 @@
 > 设计方案见 `docs/方案设计/最终方案_v1.md`（含三方独立方案、交叉评审、Stage0 实测）
 >
 > 作者：**AHzhangke**
+>
+> 数据目录（v0.8.1 起）：打包版默认 **<exe 所在目录>\data**（绿色便携，跟着安装目录走）；安装目录不可写时回退 `%APPDATA%\duo-agent-desk\data`；首次升级会自动把旧 `%APPDATA%\duo-agent-desk\data` 拷到新位置。
 
 ## 安装与运行
 
