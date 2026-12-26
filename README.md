@@ -48,7 +48,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - 坑：从 WorkBuddy 的 shell 里启动时环境中带 `ELECTRON_RUN_AS_NODE=1`（electron.exe 变普通 node 跑），要 `env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS electron.exe .`；普通 cmd 里 `npm start` 即可
 - 数据：消息 `data/desk-store.json`，会话 `data/sessions.json`，原始日志 `data/logs/`
 
-**S2 收尾注意**：持久化用 JSON（`data/desk-store.json`）；SQLite 放到 S3 再做。WorkBuddy 成员 `enabled:false`（@all 会跳过它）。
+**S2 收尾注意**：持久化用 JSON（`data/desk-store.json`）；SQLite 放到 S3 再做。WorkBuddy 成员 `enabled:true`（S8 起接入官方 codebuddy CLI）。
 
 ## S3 结构（2026-12-27）
 

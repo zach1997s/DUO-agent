@@ -13,7 +13,7 @@ import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
 
 // Electron 的 ESM 主进程不提供具名导出 —— 用 createRequire 拿 CJS 的 electron API
 const require = createRequire(import.meta.url);
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require('electron');
 
 // S6：单实例锁——拿不到锁立刻退出，避免第二实例把 running 改成 interrupted、共用同一 db 与工作区
 const gotLock = app.requestSingleInstanceLock();
@@ -469,7 +469,69 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+// 全中文菜单
+function buildMenu() {
+  const template = [
+    { label: '文件', submenu: [{ label: '退出', role: 'quit' }] },
+    {
+      label: '编辑',
+      submenu: [
+        { label: '撤销', role: 'undo' },
+        { label: '重做', role: 'redo' },
+        { type: 'separator' },
+        { label: '剪切', role: 'cut' },
+        { label: '复制', role: 'copy' },
+        { label: '粘贴', role: 'paste' },
+        { label: '全选', role: 'selectAll' },
+      ],
+    },
+    {
+      label: '查看',
+      submenu: [
+        { label: '重新加载', role: 'reload' },
+        { label: '开发者工具', role: 'toggleDevTools' },
+        { type: 'separator' },
+        { label: '实际大小', role: 'resetZoom' },
+        { label: '放大', role: 'zoomIn' },
+        { label: '缩小', role: 'zoomOut' },
+        { type: 'separator' },
+        { label: '全屏', role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: '窗口',
+      submenu: [
+        { label: '最小化', role: 'minimize' },
+        { label: '关闭', role: 'close' },
+      ],
+    },
+    {
+      label: '帮助',
+      submenu: [
+        { label: '项目主页（GitHub）', click: () => shell.openExternal('https://github.com/zach1997s/DUO-agent') },
+        {
+          label: '关于 DUO-agent',
+          click: () => {
+            dialog.showMessageBox({
+              type: 'info',
+              title: '关于',
+              message: `DUO-agent 调度台 v${app.getVersion()}`,
+              detail: '本地多 agent 聊天调度台\n作者：AHzhangke',
+              buttons: ['确定'],
+            });
+          },
+        },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  if (process.env.DESK_DUMP_MENU) console.log('[menu]', template.map((m) => m.label + ': ' + m.submenu.map((x) => x.label || '—').join(' / ')).join(' | '));
+}
+
+app.whenReady().then(() => {
+  buildMenu();
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());
 // S6：退出前取消所有运行中的 turn，并关闭 SQLite（WAL checkpoint）
 app.on('before-quit', () => {
