@@ -15,7 +15,9 @@ export const doubaoAdapter: Adapter = {
 
   buildInvocation(req: TurnRequest) {
     const exe = req.member.exe ?? DEFAULT_DOUBAO_EXE;
-    const args = ['-C', req.member.cwd, '-p', '-', '--output-format', 'stream-json', '--permission-mode', 'always_allow'];
+    // S7：权限模式可配（默认 always_allow 保证 headless 可用；可用 member.permissionMode 或环境变量收紧）
+    const permMode = req.member.permissionMode ?? process.env.DOUBAO_PERMISSION_MODE ?? 'always_allow';
+    const args = ['-C', req.member.cwd, '-p', '-', '--output-format', 'stream-json', '--permission-mode', permMode];
     if (req.sessionId) args.push('--resume', req.sessionId);
     if (req.member.extraArgs?.length) args.push(...req.member.extraArgs);
     return { command: exe, args, cwd: req.member.cwd };

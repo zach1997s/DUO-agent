@@ -378,8 +378,12 @@ export default function App() {
             placeholder="输入消息，@dsh / @codex / @豆包 / @all …（Enter 发送，Shift+Enter 换行）"
           />
           <div className="composer-btns">
-            <button className="planbtn" onClick={makePlan} disabled={planning} title="让协调者把输入框里的目标拆成分派计划">
-              {planning ? '规划中…' : '规划'}
+            <button
+              className="planbtn"
+              onClick={() => (planning ? (window as any).desk.cancelPlan() : makePlan())}
+              title="让协调者把输入框里的目标拆成分派计划（规划中再点可取消）"
+            >
+              {planning ? '取消规划' : '规划'}
             </button>
             <button className="send" onClick={send}>
               发送

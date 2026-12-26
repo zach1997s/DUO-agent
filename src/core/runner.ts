@@ -32,6 +32,8 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
   const turnId = req.turnId ?? randomUUID();
   const events: NormalizedEvent[] = [];
   let rawLineCount = 0;
+  let lastFinalText = '';
+  const MAX_EVENTS = 2000;
   let softTimedOut = false;
   let cancelRequested = false;
   let done = false;
@@ -134,7 +136,14 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
           ev = { kind: 'raw', text: line };
         }
         if (ev) {
+          // S7：events 内存上限（原始日志仍全量落盘）；最终答案用 lastFinalText 兜底
+          if (ev.kind === 'text' && ev.final) lastFinalText = ev.text;
           events.push(ev);
+          if (events.length > MAX_EVENTS) {
+            const i = events.findIndex((e) => e.kind !== 'session' && !(e.kind === 'text' && e.final));
+            if (i >= 0) events.splice(i, 1);
+            else events.shift();
+          }
           try {
             opts.onEvent?.(ev);
           } catch {}
@@ -184,11 +193,13 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
         const tail = stderrChunks.join('').trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
         error = `exit code ${code}${signal ? `, signal ${signal}` : ''}${tail ? ` — ${tail.slice(0, 300)}` : ''}`;
       }
-      let finalText = '';
-      try {
-        finalText = adapter.extractFinal(events);
-      } catch {
-        finalText = '';
+      let finalText = lastFinalText;
+      if (!finalText) {
+        try {
+          finalText = adapter.extractFinal(events);
+        } catch {
+          finalText = '';
+        }
       }
       finish({
         status,

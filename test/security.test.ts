@@ -52,3 +52,9 @@ test('selfcheck: 未启用成员跳过；路径非法/可执行不存在报出�
   assert.equal(res[2].ok, false);
   assert.match(res[2].messages.join(' '), /可执行文件不存在/);
 });
+
+test('workspace: 拒绝主目录下的 AppData（含子目录）；主目录其它子目录放行', () => {
+  assert.equal(validateWorkspaceDir('C://Users//tester//AppData', O).ok, false);
+  assert.equal(validateWorkspaceDir('C://Users//tester//AppData//Roaming//x', O).ok, false);
+  assert.equal(validateWorkspaceDir('C://Users//tester//proj//AppData', O).ok, true);
+});

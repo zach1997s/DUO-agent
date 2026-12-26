@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 
 export interface FileSnap {
@@ -58,4 +58,33 @@ export function diffSnapshots(before: Map<string, FileSnap>, after: Map<string, 
   }
   out.sort((x, y) => y.mtimeMs - x.mtimeMs);
   return out.slice(0, maxArtifacts);
+}
+
+/** 异步版快照（S7：不阻塞 Electron 主进程事件循环；配合 queue 异步 onStart/onFinish 使用） */
+export async function snapshotDirAsync(root: string, maxDepth = 4, maxFiles = 5000): Promise<Map<string, FileSnap>> {
+  const out = new Map<string, FileSnap>();
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (out.size >= maxFiles) return;
+    let entries;
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (out.size >= maxFiles) return;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (SKIP_DIRS.has(e.name)) continue;
+        if (depth < maxDepth) await walk(p, depth + 1);
+      } else if (e.isFile()) {
+        try {
+          const st = await fsp.stat(p);
+          out.set(p, { path: p, size: st.size, mtimeMs: Math.floor(st.mtimeMs) });
+        } catch {}
+      }
+    }
+  };
+  await walk(root, 0);
+  return out;
 }

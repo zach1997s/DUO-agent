@@ -13,10 +13,10 @@ export interface SubmitOptions {
   onEvent?: (ev: NormalizedEvent) => void;
   adapter?: RunOptions['adapter'];
   softTimeoutMs?: number;
-  /** 真正拿到执行槽、启动子进程之前调用（此时读 session / 拍基线快照才是对的） */
-  onStart?: () => void;
-  /** turn 结束（成功或失败）时、释放成员槽位之前调用（用于落 session / 产物 / 消息） */
-  onFinish?: (res: TurnResult) => void;
+  /** 真正拿到执行槽、启动子进程之前调用（此时读 session / 拍基线快照才是对的）；可 async */
+  onStart?: () => void | Promise<void>;
+  /** turn 结束（成功或失败）时、释放成员槽位之前调用（用于落 session / 产物 / 消息）；可 async */
+  onFinish?: (res: TurnResult) => void | Promise<void>;
 }
 
 export interface Submission {
@@ -95,13 +95,7 @@ export class Scheduler {
     this.runningByMember.set(memberId, job);
     this.active++;
 
-    // S6：拿到执行槽的这一刻才通知（读 session / 拍快照应在这里做）
-    try {
-      job.opts.onStart?.();
-    } catch (e) {
-      console.error('[scheduler] onStart error', e);
-    }
-
+    // S6/S7：拿到执行槽的这一刻才通知（读 session / 拍快照在这里做）；允许 async
     const failResult = (msg: string): TurnResult => ({
       turnId: job.turnId,
       status: 'failed',
@@ -116,43 +110,62 @@ export class Scheduler {
       rawLineCount: 0,
     });
 
-    let handle: TurnHandle;
-    try {
-      handle = this.run(job.req, {
-        onEvent: job.opts.onEvent,
-        adapter: job.opts.adapter,
-        softTimeoutMs: job.opts.softTimeoutMs,
-      });
-    } catch (e: any) {
-      const res = failResult(String(e?.message ?? e));
+    const runNow = () => {
+      let handle: TurnHandle;
       try {
-        job.opts.onFinish?.(res);
-      } catch {}
+        handle = this.run(job.req, {
+          onEvent: job.opts.onEvent,
+          adapter: job.opts.adapter,
+          softTimeoutMs: job.opts.softTimeoutMs,
+        });
+      } catch (e: any) {
+        this.settle(job, failResult(String(e?.message ?? e)));
+        return;
+      }
+      job.handle = handle;
+
+      handle.promise.then(
+        (res) => this.settle(job, res),
+        (err) => this.settle(job, failResult(String(err?.message ?? err))),
+      );
+    };
+
+    let r: any;
+    try {
+      r = job.opts.onStart?.();
+    } catch (e) {
+      console.error('[scheduler] onStart error', e);
+    }
+    if (r && typeof r.then === 'function') {
+      r.then(runNow, (e: any) => {
+        console.error('[scheduler] onStart error', e);
+        runNow();
+      });
+    } else {
+      runNow();
+    }
+  }
+
+  /** 统一收尾：先等待 onFinish（可 async：落 session / 产物 / 消息），再释放槽位并 resolve */
+  private settle(job: Job, res: TurnResult) {
+    const fin = () => {
       this.finishJob(job);
       job.resolve(res);
-      return;
+    };
+    let p: any;
+    try {
+      p = job.opts.onFinish?.(res);
+    } catch (e) {
+      console.error('[scheduler] onFinish error', e);
     }
-    job.handle = handle;
-
-    handle.promise.then(
-      (res) => {
-        try {
-          job.opts.onFinish?.(res);
-        } catch (e) {
-          console.error('[scheduler] onFinish error', e);
-        }
-        this.finishJob(job);
-        job.resolve(res);
-      },
-      (err) => {
-        const res = failResult(String(err?.message ?? err));
-        try {
-          job.opts.onFinish?.(res);
-        } catch {}
-        this.finishJob(job);
-        job.resolve(res);
-      },
-    );
+    if (p && typeof p.then === 'function') {
+      p.then(fin, (e: any) => {
+        console.error('[scheduler] onFinish error', e);
+        fin();
+      });
+    } else {
+      fin();
+    }
   }
 
   private finishJob(job: Job) {

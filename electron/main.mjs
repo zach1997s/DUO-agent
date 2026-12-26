@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Scheduler } from '../dist/core/queue.js';
 import { DeskStore } from '../dist/core/store.js';
 import { parseMentions } from '../dist/core/router.js';
-import { snapshotDir, diffSnapshots } from '../dist/core/artifacts.js';
+import { snapshotDirAsync, diffSnapshots } from '../dist/core/artifacts.js';
 import { validateWorkspaceDir } from '../dist/core/workspace.js';
 import { selfCheckMembers } from '../dist/core/selfcheck.js';
 import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
@@ -83,6 +83,8 @@ const scheduler = new Scheduler({ maxConcurrent: 4 });
 const deliveries = new Map();
 /** turnId -> Submission */
 const subs = new Map();
+/** 当前协调者规划 turn 的 submission（可取消） */
+let planSub = null;
 let win = null;
 let quitting = false;
 
@@ -148,16 +150,30 @@ handle('desk:plan', (_e, payload) => planGoal(payload));
 async function planGoal(payload) {
   const goal = String(payload?.goal ?? '').trim();
   if (!goal) return { ok: false, error: '空目标' };
+  if (goal.length > 8000) return { ok: false, error: '目标太长（最多 8000 字）' };
   const planner = members.find((m) => m.enabled && m.engine === 'dsh') || members.find((m) => m.enabled);
   if (!planner) return { ok: false, error: '没有可用的成员来当协调者' };
   const promptText = buildPlannerPrompt(goal, members);
   const sub = scheduler.submit({ member: planner, prompt: promptText, sessionId: null, logDir: LOGS, turnId: randomUUID() });
-  const res = await sub.promise;
+  planSub = sub;
+  let res;
+  try {
+    res = await sub.promise;
+  } finally {
+    planSub = null;
+  }
   if (res.status !== 'done') return { ok: false, error: res.error || `协调者 ${planner.name} 调用失败（${res.status}）` };
   const parsed = parsePlan(res.finalText, members);
   if (!parsed.ok) return { ok: false, error: `计划解析失败：${parsed.error}`, raw: (res.finalText || '').slice(0, 600) };
   return { ok: true, plan: parsed.plan, planner: planner.id };
 }
+
+// S7：协调者规划可取消
+handle('desk:cancel-plan', () => {
+  if (!planSub) return { ok: false, error: '没有正在进行的规划' };
+  planSub.cancel();
+  return { ok: true };
+});
 
 handle('desk:cancel', (_e, turnId) => {
   const sub = subs.get(String(turnId));
@@ -265,10 +281,10 @@ function sendMessage(payload) {
     let before = null;
 
     const sub = scheduler.submit(req, {
-      onStart: () => {
+      onStart: async () => {
         req.sessionId = store.getSession(roomId, m.id);
         try {
-          before = snapshotDir(m.cwd);
+          before = await snapshotDirAsync(m.cwd);
         } catch {
           before = null;
         }
@@ -293,7 +309,7 @@ function sendMessage(payload) {
   return { ok: true, messageId: userMsg.id, turns };
 }
 
-function finalizeTurn({ res, m, roomId, turnId, before }) {
+async function finalizeTurn({ res, m, roomId, turnId, before }) {
   subs.delete(turnId);
   // S6：退出过程中 store 可能已关闭——只做内存清理，不再写库
   if (quitting) {
@@ -305,7 +321,7 @@ function finalizeTurn({ res, m, roomId, turnId, before }) {
   let arts = [];
   try {
     if (before) {
-      arts = diffSnapshots(before, snapshotDir(m.cwd));
+      arts = diffSnapshots(before, await snapshotDirAsync(m.cwd));
       if (arts.length) store.addArtifacts(turnId, arts);
     }
   } catch {}

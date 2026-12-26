@@ -13,7 +13,7 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 43 条单测（node --test test/*.test.ts）
+npm test           # 44 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
@@ -24,6 +24,7 @@ npm test           # 43 条单测（node --test test/*.test.ts）
 - **S4 安全加固与安装包**：完成（工作区校验；启动自检；codex 路径自动解析；electron-builder NSIS → `release\DUO-agent-Setup-0.3.0.exe`）
 - **S5 协调者**：完成（「规划」按钮 → 协调者 dsh 出计划 JSON → 界面确认卡 → 逐条派发；`src/core/planner.ts`）
 - **S6 狗粮修复**：完成（按三方代码评审修 8 个 P0：onStart/onFinish 时机、workspace realpath、IPC 来源校验/产物白名单、单实例锁+退出清理、取消兜底、runner 健壮性、doubao result、turnId；复评新回归已再修）
+- **S7 P1 修复**：完成（async 快照、events 上限、IN 分片、AppData 拒入、doubao 权限可配、规划可取消；版本 0.4.1）
 
 ## S2 结构
 
@@ -112,6 +113,17 @@ npm test           # 43 条单测（node --test test/*.test.ts）
 **测试**：43/43（+1 queue 排队取消 onFinish）。
 **狗粮第 2 轮**：三家对照修复版复评 → P0 大多确认已修；指出新回归（排队取消不走 onFinish）→ 已修 + 加测试；另补 watchdog 升级、quitting 守卫、sender 严格 origin、openArtifact 工作区校验。
 **仍未修（P1）**：`listArtifactsForTurns` 的 IN 分片、`events` 无上限、`snapshotDir` 同步 IO、doubao always_allow 可配置、planner 可取消、workspace 主目录子目录（AppData 等）拒入。
+
+## S7 P1 修复（2026-12-27 01:52–01:58）
+
+- `queue.ts`：`onStart`/`onFinish` 支持 async（`settle()` 统一收尾，等 onFinish 完成再释放成员槽位）
+- `artifacts.ts`：新增 `snapshotDirAsync`（fs.promises）；main 的 onStart / finalizeTurn 改用异步快照，不再同步扫目录阻塞主进程
+- `runner.ts`：`events` 内存上限 2000（原始 JSONL 仍全量落盘），最终答案额外用 lastFinalText 兜底
+- `store.ts`：`listArtifactsForTurns` 按 500 个 turnId 分批查（防超 SQLite 变量上限）
+- `workspace.ts`：拒主目录下的 AppData（含子目录）
+- `doubao.ts`：`--permission-mode` 可配（`member.permissionMode` / `DOUBAO_PERMISSION_MODE` 环境变量，默认 always_allow）
+- `main.mjs` + UI：协调者规划 turn 可取消（`desk:cancel-plan`；规划中按钮变「取消规划」）；goal 限 8000 字
+- 测试 44/44；版本 0.4.1
 
 ## S1 原始内容（保留）
 

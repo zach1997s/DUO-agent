@@ -68,6 +68,15 @@ export function validateWorkspaceDir(dir: string, opts: WorkspaceCheckOptions = 
     const parsedRoot = path.parse(c).root;
     if (low === parsedRoot.toLowerCase()) return { ok: false, reason: '不能把磁盘根目录作为工作区' };
     if (homes.has(low)) return { ok: false, reason: '不能把用户主目录作为工作区' };
+    // S7：拒主目录下的应用数据子目录（AppData）
+    for (const h of homes) {
+      for (const sub of ['appdata']) {
+        const prefix = h + path.sep + sub;
+        if (low === prefix || low.startsWith(prefix + path.sep)) {
+          return { ok: false, reason: `不能把用户主目录下的应用数据目录作为工作区: ${sub}` };
+        }
+      }
+    }
     if (platform === 'win32') {
       for (const ff of sysDirs) {
         if (low === ff || low.startsWith(ff + path.sep)) {

@@ -237,11 +237,17 @@ export class DeskStore {
   listArtifactsForTurns(turnIds: string[]): Record<string, Artifact[]> {
     const out: Record<string, Artifact[]> = {};
     if (!turnIds.length) return out;
-    const ph = turnIds.map(() => '?').join(',');
-    const rows = this.db.prepare(`SELECT turn_id, path, size, mtime_ms FROM artifacts WHERE turn_id IN (${ph}) ORDER BY id ASC`).all(...turnIds) as any[];
-    for (const r of rows) {
-      const k = String(r.turn_id);
-      (out[k] ||= []).push({ path: String(r.path), size: Number(r.size), mtimeMs: Number(r.mtime_ms) });
+    // S7：每 500 个 turnId 分一批查询（防超 SQLite 变量上限）
+    const uniq = [...new Set(turnIds)];
+    const CHUNK = 500;
+    for (let i = 0; i < uniq.length; i += CHUNK) {
+      const part = uniq.slice(i, i + CHUNK);
+      const ph = part.map(() => '?').join(',');
+      const rows = this.db.prepare(`SELECT turn_id, path, size, mtime_ms FROM artifacts WHERE turn_id IN (${ph}) ORDER BY id ASC`).all(...part) as any[];
+      for (const r of rows) {
+        const k = String(r.turn_id);
+        (out[k] ||= []).push({ path: String(r.path), size: Number(r.size), mtimeMs: Number(r.mtime_ms) });
+      }
     }
     return out;
   }

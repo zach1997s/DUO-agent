@@ -25,6 +25,8 @@ export interface MemberConfig {
   exe?: string;
   /** 追加到命令行的额外参数（少用） */
   extraArgs?: string[];
+  /** 可选权限模式（目前 doubao 适配器使用：ask_always|ask_risky|always_allow） */
+  permissionMode?: string;
   /** 是否启用（默认 true；workbuddy 等未通成员设 false） */
   enabled?: boolean;
   /** 软截止毫秒（到点只提示不杀），默认 30 分钟 */
