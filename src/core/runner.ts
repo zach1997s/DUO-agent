@@ -40,6 +40,7 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
   let child: ChildProcess | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let cancelWatchdog: ReturnType<typeof setTimeout> | null = null;
+  let finalKillTimer: ReturnType<typeof setTimeout> | null = null;
   let rl: ReturnType<typeof createInterface> | null = null;
   let logStream: ReturnType<typeof createWriteStream> | null = null;
   let resolveFn!: (r: TurnResult) => void;
@@ -56,6 +57,7 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
     done = true;
     if (timer) clearTimeout(timer);
     if (cancelWatchdog) clearTimeout(cancelWatchdog);
+    if (finalKillTimer) clearTimeout(finalKillTimer);
     try {
       rl?.close();
     } catch {}
@@ -147,6 +149,21 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
           try {
             opts.onEvent?.(ev);
           } catch {}
+          // S9：适配器声明 finishOnFinal（如 WorkBuddy：result 已出但仍要 ~50s 才退出）
+          if (ev.kind === 'text' && ev.final && adapter.finishOnFinal && !finalKillTimer) {
+            finalKillTimer = setTimeout(() => {
+              if (done) return;
+              try {
+                const pid = child?.pid;
+                if (process.platform === 'win32' && pid) {
+                  spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+                } else {
+                  child?.kill();
+                }
+              } catch {}
+              finish({ status: 'done', exitCode: 0, finalText: lastFinalText, sessionId: lastSessionId(events) });
+            }, 1200);
+          }
         }
       });
     }

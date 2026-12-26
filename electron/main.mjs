@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Scheduler } from '../dist/core/queue.js';
 import { DeskStore } from '../dist/core/store.js';
-import { parseMentions } from '../dist/core/router.js';
+import { parseMentions, stripMentions } from '../dist/core/router.js';
 import { snapshotDirAsync, diffSnapshots } from '../dist/core/artifacts.js';
 import { validateWorkspaceDir } from '../dist/core/workspace.js';
 import { selfCheckMembers } from '../dist/core/selfcheck.js';
@@ -245,6 +245,8 @@ function sendMessage(payload) {
     ts: Date.now(),
     targets: targets.map((m) => m.id),
   };
+  // S9：发给成员的正文去掉 @提及（@ 只是路由标记；原样给会把 dsh 带偏成"子代理"口径）
+  const memberPrompt = stripMentions(text, members) || text;
   store.addMessage(userMsg);
   broadcast('desk:message', userMsg);
 
@@ -277,7 +279,7 @@ function sendMessage(payload) {
     broadcast('desk:delivery', d);
 
     // S6：sessionId 与基线快照都改在「真正拿到执行槽」时再取（onStart），不再在入队时
-    const req = { member: m, prompt: text, sessionId: null, logDir: LOGS, turnId };
+    const req = { member: m, prompt: memberPrompt, sessionId: null, logDir: LOGS, turnId };
     let before = null;
 
     const sub = scheduler.submit(req, {

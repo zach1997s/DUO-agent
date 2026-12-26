@@ -43,3 +43,23 @@ export function parseMentions(text: string, members: MemberConfig[]): MentionRes
   }
   return { targets, all, disabled };
 }
+
+/**
+ * S9：把消息里的 @提及 去掉后再发给成员。
+ * 理由：@ 只是调度台的路由标记；原样转发时，dsh 会把 @codex/@doubao 当成自己的"子代理"语法来回复
+ * （实测："@workbuddy ... 不在这个子代理树里"）。所有成员都只看去掉 @ 后的正文。
+ */
+export function stripMentions(text: string, members: MemberConfig[]): string {
+  let t = String(text ?? '');
+  const names = new Set<string>(['all']);
+  for (const m of members) {
+    if (m.id) names.add(m.id);
+    if (m.name) names.add(m.name);
+  }
+  for (const n of [...names].sort((a, b) => b.length - a.length)) {
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('@' + esc + '(?![A-Za-z0-9_\\u4e00-\\u9fa5-])', 'gi');
+    t = t.replace(re, '');
+  }
+  return t.replace(/[ \t]{2,}/g, ' ').trim();
+}

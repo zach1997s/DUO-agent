@@ -26,6 +26,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S6 狗粮修复**：完成（按三方代码评审修 8 个 P0：onStart/onFinish 时机、workspace realpath、IPC 来源校验/产物白名单、单实例锁+退出清理、取消兜底、runner 健壮性、doubao result、turnId；复评新回归已再修）
 - **S7 P1 修复**：完成（async 快照、events 上限、IN 分片、AppData 拒入、doubao 权限可配、规划可取消；版本 0.4.1）
 - **S8 WorkBuddy 成员接入**：完成（官方 WorkBuddy Code CLI 2.192.0 登录后可用；`src/core/adapters/workbuddy.ts` 真实现；成员 enabled；版本 0.5.0）
+- **S10 对话修正**：完成（@提及剥离后再发给成员——修 dsh「子代理树」怪回复；WorkBuddy 收到 result 即收尾——64s→几秒；版本 0.5.3）
 
 ## S2 结构
 
@@ -137,6 +138,12 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - main：exit 0 但没有 finalText 且事件里有 error（如认证失败）时，记 failed 并把错误文案显示进气泡（不再显示空白「完成」）
 - 样例 `test/fixtures/workbuddy_sample.jsonl`（用户 cmd 里的真实成功输出）；测试 **45/45**
 - 注意：WorkBuddy 的沙箱会拦 `CodeBuddyExtension\Data\Public\auth\*.info` 读取，「从 WorkBuddy 里启动的 Electron」调 workbuddy 会认证失败；正常 cmd / 双击启动的打包版不受限 → 真机验证要在 cmd 里开打包版
+
+## S10 对话修正（2026-12-27 03:16–03:25，v0.5.3）
+
+- **dsh 回复怪异**（"`@workbuddy`…不在这个子代理树里"）：群消息带 @提及 被原样转发，dsh 把自己的 subagent 语法套上去了。修：`stripMentions()`（router.ts）发给成员前剥掉 `@id/@name/@all`（未知 @ 与邮箱不动；消息记录仍保留原文）；`main.sendMessage` 用剥后文本作 memberPrompt；router 单测 +1（5 断言）
+- **WorkBuddy 慢（~64s）**：日志时间戳分解 —— 其 API 用时仅 3–4s，但 `result` 事件后 CLI 还要 ~45–60s 才退出 + 启动 ~14s。修：`Adapter.finishOnFinal`（类型）+ runner：收到 final 文本事件 1.2s 后 `taskkill /T /F` 收尾、按 done 结束；workbuddy 适配器置 `finishOnFinal: true`
+- 测试 47/47
 
 ## S1 原始内容（保留）
 

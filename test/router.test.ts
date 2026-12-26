@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMentions } from '../src/core/router.ts';
+import { parseMentions, stripMentions } from '../src/core/router.ts';
 
 const members: any[] = [
   { id: 'dsh', name: 'dsh', engine: 'dsh', cwd: 'C:\\x' },
@@ -41,4 +41,13 @@ test('无 @ / 未知 @xxx → 空 targets', () => {
 test('多个 @ 去重', () => {
   const r = parseMentions('@dsh @dsh 再来 @codex', members);
   assert.deepEqual(r.targets.map((m) => m.id), ['dsh', 'codex']);
+});
+
+
+test('stripMentions：把 @提及 去掉再发给成员（防 dsh 误当子代理语法）', () => {
+  assert.equal(stripMentions('各位晚上好@workbuddy @dsh @codex @doubao', members), '各位晚上好');
+  assert.equal(stripMentions('@dsh 帮我看看这个', members), '帮我看看这个');
+  assert.equal(stripMentions('@all 各自介绍一下自己', members), '各自介绍一下自己');
+  assert.equal(stripMentions('联系 a@b.com 不是成员', members), '联系 a@b.com 不是成员');
+  assert.equal(stripMentions('@dshx 未知提及保留', members), '@dshx 未知提及保留');
 });

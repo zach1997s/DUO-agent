@@ -71,6 +71,8 @@ export interface Invocation {
 
 export interface Adapter {
   engine: EngineId;
+  /** 可选：收到 final 文本事件即视为完成（如 codebuddy 打印 result 后还要磨蹭 ~50s 才退出） */
+  finishOnFinal?: boolean;
   /** 把一次 turn 变成具体命令行（prompt 一律走 stdin） */
   buildInvocation(req: TurnRequest): Invocation;
   /** 解析一行 stdout（非 JSON / 未知事件 → raw，不抛） */

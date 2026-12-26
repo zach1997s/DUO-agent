@@ -33,6 +33,8 @@ export function resolveCodebuddyExe(): string {
 
 export const workbuddyAdapter: Adapter = {
   engine: 'workbuddy',
+  // result 已输出即算完成（CLI 随后要 ~45-60s 才自行退出，实测）
+  finishOnFinal: true,
 
   buildInvocation(req: TurnRequest) {
     const exe = req.member.exe ?? resolveCodebuddyExe();
