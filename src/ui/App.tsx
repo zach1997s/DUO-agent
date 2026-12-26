@@ -229,6 +229,7 @@ export default function App() {
           </div>
         ))}
         <div className="tip">输入框里打 @ 选成员；@all 广播；无 @ 不发送给任何人（成员页签里默认发给该成员）。</div>
+        <div className="sig">AHzhangke</div>
       </aside>
 
       <main className="main">

@@ -1,10 +1,10 @@
 {
   "name": "duo-agent-desk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "DUO-agent 调度台：本地多 agent 聊天调度台（Electron）",
-  "author": "zach1997s",
+  "author": "AHzhangke",
   "main": "electron/main.mjs",
   "scripts": {
     "test": "node --test test/*.test.ts",

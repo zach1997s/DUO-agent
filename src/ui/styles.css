@@ -460,3 +460,11 @@ body {
   cursor: pointer;
   font-size: 13px;
 }
+
+.sig {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #b0b6bf;
+  text-align: right;
+  letter-spacing: 0.3px;
+}
