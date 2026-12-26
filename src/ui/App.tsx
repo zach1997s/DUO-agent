@@ -48,6 +48,8 @@ export default function App() {
   const [err, setErr] = useState('');
   const [roomId, setRoomId] = useState('');
   const [newRoom, setNewRoom] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
   const [logView, setLogView] = useState<{ title: string; text: string } | null>(null);
   const [selfcheck, setSelfcheck] = useState<SelfCheck[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -158,6 +160,45 @@ export default function App() {
     setTab('all');
   }
 
+  function startRename(r: Room) {
+    setEditingId(r.id);
+    setEditName(r.name);
+  }
+
+  async function commitRename(r: Room) {
+    if (editingId !== r.id) return;
+    setEditingId(null);
+    const name = editName.trim();
+    if (!name || name === r.name) return;
+    const res = await (window as any).desk.renameRoom({ roomId: r.id, name });
+    if (!res?.ok) {
+      setErr(res?.error || '重命名失败');
+      return;
+    }
+    setRooms((prev) => prev.map((x) => (x.id === r.id ? res.room : x)));
+    setErr('');
+  }
+
+  async function removeRoom(r: Room) {
+    if (rooms.length <= 1) return;
+    const yes = window.confirm(`删除房间「${r.name}」？\n\n该房间的消息记录和成员会话绑定会被清空（工作区里的文件不删）。`);
+    if (!yes) return;
+    const res = await (window as any).desk.deleteRoom({ roomId: r.id });
+    if (!res?.ok) {
+      setErr(res?.error || '删除失败');
+      return;
+    }
+    const left: Room[] = res.rooms || [];
+    setRooms(left);
+    setMessages((prev) => prev.filter((m) => m.roomId !== r.id));
+    if (roomId === r.id) {
+      setRoomId(res.fallbackRoomId || left[0]?.id || '');
+      setTab('all');
+      setPlan(null);
+    }
+    setErr('');
+  }
+
   async function showLog(m: Message) {
     const r = await (window as any).desk.getLog({ turnId: m.turnId });
     setLogView({
@@ -218,19 +259,71 @@ export default function App() {
 
         <div className="sec">ROOMS · 房间</div>
         <div className="rooms">
-          {rooms.map((r, i) => (
-            <button
-              key={r.id}
-              className={'room' + (r.id === roomId ? ' on' : '')}
-              onClick={() => {
-                setRoomId(r.id);
-                setTab('all');
-              }}
-            >
-              <span className="idx">{pad2(i + 1)}</span>
-              <span className="rname">{r.name}</span>
-            </button>
-          ))}
+          {rooms.map((r, i) => {
+            const editing = editingId === r.id;
+            return (
+              <div
+                key={r.id}
+                className={'room' + (r.id === roomId ? ' on' : '') + (editing ? ' edit' : '')}
+                title={editing ? undefined : r.name}
+                onClick={() => {
+                  if (editing) return;
+                  setRoomId(r.id);
+                  setTab('all');
+                }}
+              >
+                <span className="idx">{pad2(i + 1)}</span>
+                {editing ? (
+                  <input
+                    className="redit"
+                    autoFocus
+                    value={editName}
+                    maxLength={60}
+                    onChange={(e) => setEditName(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                    onBlur={() => commitRename(r)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitRename(r);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingId(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <span className="rname">{r.name}</span>
+                )}
+                {!editing && (
+                  <span className="racts">
+                    <button
+                      className="ract"
+                      title="重命名"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startRename(r);
+                      }}
+                    >
+                      ✎
+                    </button>
+                    {rooms.length > 1 && (
+                      <button
+                        className="ract del"
+                        title="删除房间"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeRoom(r);
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
         <div className="newroom">
           <input

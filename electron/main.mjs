@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { Scheduler } from '../dist/core/queue.js';
 import { DeskStore } from '../dist/core/store.js';
 import { parseMentions, stripMentions } from '../dist/core/router.js';
@@ -50,6 +51,21 @@ try {
     const legacy = path.join(app.getPath('userData'), 'data');
     if (legacy.toLowerCase() !== DATA.toLowerCase() && !existsSync(DB_FILE) && existsSync(path.join(legacy, 'desk.db'))) {
       cpSync(legacy, DATA, { recursive: true });
+      // 工作区路径随数据目录变了（旧 %APPDATA%\...\workspaces → 新 <安装目录>\data\workspaces），
+      // 原生会话（如 dsh 在 ~/.dsh/sessions 下按 workspace 路径归档）仍绑定旧路径：
+      // 绑定照搬过去会让续接 --session-id 被原生 CLI 拒绝（"session was recorded in ... not ..."，exit 1）。
+      // 迁移时清空 sessions 绑定，让各成员在新工作区开新会话（旧会话实体保留在原生目录，不删）。
+      try {
+        const db = new DatabaseSync(DB_FILE);
+        try {
+          db.exec('DELETE FROM sessions');
+        } finally {
+          db.close();
+        }
+        console.log('[migrate] 已清空 sessions 绑定（工作区路径已变更，各成员重新开新会话）');
+      } catch (e) {
+        console.warn('[migrate] 清空 sessions 失败（忽略）', e && e.message);
+      }
       console.log('[migrate] 已把旧数据拷到', DATA);
     }
   }
@@ -284,6 +300,32 @@ handle('desk:create-room', (_e, payload) => {
   const r = store.createRoom(String(payload?.name ?? '新房间'));
   broadcast('desk:room', r);
   return r;
+});
+
+handle('desk:rename-room', (_e, payload) => {
+  const roomId = String(payload?.roomId ?? '');
+  const name = String(payload?.name ?? '').trim().slice(0, 60);
+  if (!roomId) return { ok: false, error: '缺少房间 id' };
+  if (!name) return { ok: false, error: '房间名不能为空' };
+  const room = store.renameRoom(roomId, name);
+  if (!room) return { ok: false, error: '房间不存在' };
+  broadcast('desk:room-updated', { action: 'rename', room });
+  return { ok: true, room };
+});
+
+handle('desk:delete-room', (_e, payload) => {
+  const roomId = String(payload?.roomId ?? '');
+  if (!roomId) return { ok: false, error: '缺少房间 id' };
+  const rooms = store.listRooms();
+  if (!rooms.some((r) => r.id === roomId)) return { ok: false, error: '房间不存在' };
+  if (rooms.length <= 1) return { ok: false, error: '至少保留一个房间' };
+  // 运行中的 turn 结束时会往库里写消息/产物，房间删了就成了孤儿记录：先拒绝，等取消或跑完再删
+  const busy = [...deliveries.values()].filter((d) => d.roomId === roomId && (d.status === 'queued' || d.status === 'running'));
+  if (busy.length) return { ok: false, error: `该房间还有 ${busy.length} 个任务在运行，先等它结束或取消后再删` };
+  if (!store.deleteRoom(roomId)) return { ok: false, error: '删除失败' };
+  const left = store.listRooms();
+  broadcast('desk:room-updated', { action: 'delete', roomId });
+  return { ok: true, rooms: left, fallbackRoomId: left[0]?.id ?? null };
 });
 
 handle('desk:reset-session', (_e, payload) => {

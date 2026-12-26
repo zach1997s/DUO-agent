@@ -5,7 +5,7 @@
 >
 > 作者：**AHzhangke**
 >
-> 数据目录（v0.8.1 起）：打包版默认 **<exe 所在目录>\data**（绿色便携，跟着安装目录走）；安装目录不可写时回退 `%APPDATA%\duo-agent-desk\data`；首次升级会自动把旧 `%APPDATA%\duo-agent-desk\data` 拷到新位置。
+> 数据目录（v0.8.1 起）：打包版默认 **<exe 所在目录>\data**（绿色便携，跟着安装目录走）；安装目录不可写时回退 `%APPDATA%\duo-agent-desk\data`；首次升级会自动把旧 `%APPDATA%\duo-agent-desk\data` 拷到新位置（拷完清空 `desk.db` 的 `sessions` 表：工作区路径已变，原生会话实体不在数据目录里，旧绑定续接会被原生 CLI 拒绝；各成员在新工作区开新会话）。
 
 ## 安装与运行
 
@@ -15,7 +15,7 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 44 条单测（node --test test/*.test.ts）
+npm test           # 53 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
@@ -32,6 +32,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S11 轻量群聊共享上下文**：完成（发消息给成员时自动附上「其他成员近期发言」最近 6 条/每条 ≤500 字，供参考不必回应；版本 0.6.0）
 - **S12 派发→收结果→协调者汇总**：完成（「确认派发」改为一次性 IPC：逐条派发 → 等全部 turn 结束 → 收各成员回执 → 协调者 dsh 出一段「协调者汇总」消息；版本 0.7.0）
 - **v0.8 UI 重做（亮色科技风）**：完成（impeccable：浅冷灰底+细网格+深青点缀+等宽数字/编号；`design_ui/mockup_variants.html` 样片、`.impeccable.md` 设计上下文；版本 0.8.0）
+- **v0.9 房间管理**：完成（房间悬停出 ✎/×：行内重命名（Enter 提交、Esc 取消）、删除（confirm 确认，级联清该房间消息/投递/会话绑定/产物登记，不动工作区文件）；只剩 1 个房间不给删，房间有运行中任务不给删；`desk:rename-room` / `desk:delete-room`；版本 0.9.0）
 
 ## S2 结构
 

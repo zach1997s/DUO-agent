@@ -69,6 +69,43 @@ test('deliveries: 活动列表 + 启动时把 running/queued 标 interrupted', (
   s.close();
 });
 
+test('rooms: 重命名（去空格/空名拒绝/不存在返回 null）', () => {
+  const s = tmpStore();
+  const r = s.ensureDefaultRoom();
+  const renamed = s.renameRoom(r.id, '  水文调度  ');
+  assert.equal(renamed?.name, '水文调度');
+  assert.equal(s.listRooms()[0].name, '水文调度');
+  assert.equal(s.renameRoom(r.id, '   '), null);
+  assert.equal(s.listRooms()[0].name, '水文调度');
+  assert.equal(s.renameRoom('nope', 'x'), null);
+  s.close();
+});
+
+test('rooms: 删除房间级联清消息/投递/会话/产物，保留其它房间', () => {
+  const s = tmpStore();
+  const a = s.ensureDefaultRoom();
+  const b = s.createRoom('房间B');
+  s.addMessage({ id: 'm1', roomId: a.id, sender: 'member', memberId: 'dsh', text: 'A', ts: 1, turnId: 'ta', status: 'done' });
+  s.addMessage({ id: 'm2', roomId: b.id, sender: 'member', memberId: 'dsh', text: 'B', ts: 2, turnId: 'tb', status: 'done' });
+  s.addArtifacts('ta', [{ path: 'C:\\w\\a.txt', size: 1, mtimeMs: 1 }]);
+  s.addArtifacts('tb', [{ path: 'C:\\w\\b.txt', size: 1, mtimeMs: 1 }]);
+  s.upsertDelivery({ turnId: 'ta', roomId: a.id, memberId: 'dsh', messageId: 'm1', status: 'done', text: 'x', tool: null, ts: 1, endedAt: 2, durationMs: 1 });
+  s.setSession(a.id, 'dsh', 'sa');
+  s.setSession(b.id, 'dsh', 'sb');
+  assert.equal(s.deleteRoom(a.id), true);
+  assert.deepEqual(
+    s.listRooms().map((r) => r.id),
+    [b.id],
+  );
+  assert.equal(s.listMessages(a.id).length, 0);
+  assert.equal(s.listArtifacts('ta').length, 0);
+  assert.equal(s.listArtifacts('tb').length, 1);
+  assert.equal(s.getSession(a.id, 'dsh'), null);
+  assert.equal(s.getSession(b.id, 'dsh'), 'sb');
+  assert.equal(s.deleteRoom(a.id), false);
+  s.close();
+});
+
 test('artifacts: 按 turn 存取 + 批量取', () => {
   const s = tmpStore();
   s.addArtifacts('t1', [{ path: 'C:\\w\\a.txt', size: 10, mtimeMs: 111 }, { path: 'C:\\w\\b.txt', size: 20, mtimeMs: 222 }]);

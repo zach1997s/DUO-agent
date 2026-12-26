@@ -104,6 +104,40 @@ export class DeskStore {
     return this.createRoom('默认房间');
   }
 
+  /** 重命名房间；名称为空或房间不存在返回 null */
+  renameRoom(id: string, name: string): Room | null {
+    const nm = name.trim().slice(0, 60);
+    if (!nm) return null;
+    const res = this.db.prepare('UPDATE rooms SET name=? WHERE id=?').run(nm, id);
+    if (!Number(res.changes)) return null;
+    return this.listRooms().find((r) => r.id === id) ?? null;
+  }
+
+  /** 删除房间及其消息、投递记录、成员会话绑定、产物登记（只清库，不动磁盘文件）；房间不存在返回 false */
+  deleteRoom(id: string): boolean {
+    const turns = (this.db.prepare('SELECT DISTINCT turn_id FROM messages WHERE room_id=? AND turn_id IS NOT NULL').all(id) as any[]).map((r) =>
+      String(r.turn_id),
+    );
+    this.db.exec('BEGIN');
+    try {
+      for (let i = 0; i < turns.length; i += 200) {
+        const chunk = turns.slice(i, i + 200);
+        this.db.prepare(`DELETE FROM artifacts WHERE turn_id IN (${chunk.map(() => '?').join(',')})`).run(...chunk);
+      }
+      this.db.prepare('DELETE FROM messages WHERE room_id=?').run(id);
+      this.db.prepare('DELETE FROM deliveries WHERE room_id=?').run(id);
+      this.db.prepare('DELETE FROM sessions WHERE room_id=?').run(id);
+      const res = this.db.prepare('DELETE FROM rooms WHERE id=?').run(id);
+      this.db.exec('COMMIT');
+      return Number(res.changes) > 0;
+    } catch (e) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {}
+      throw e;
+    }
+  }
+
   // ---------- messages ----------
   addMessage(m: StoredMessage) {
     this.db

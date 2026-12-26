@@ -180,6 +180,60 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.room .racts {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.room:hover .racts,
+.room:focus-within .racts {
+  opacity: 1;
+}
+.room.on .racts {
+  opacity: 0.6;
+}
+.room.on:hover .racts {
+  opacity: 1;
+}
+.ract {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ract:hover {
+  background: var(--acc-2);
+  color: var(--acc);
+}
+.ract.del:hover {
+  background: rgba(179, 58, 58, 0.12);
+  color: var(--bad);
+}
+.room .redit {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--acc-line);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--txt);
+  font-size: 12.5px;
+  outline: none;
+}
 
 .newroom {
   display: flex;
