@@ -11,13 +11,14 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 22 条单测（node --test test/*.test.ts）
+npm test           # 29 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
 
 - **S1 运行内核**：完成（见下）
 - **S2 聊天界面**：完成（Electron 45 + React 19 + Vite 8；主进程路由、斥候队列、成员页签、流式事件推送）
+- **S3 持久化与恢复**：完成（SQLite `node:sqlite`：`data/desk.db`；重启把 queued/running 标 interrupted 不重跑；产物扫描+定位；日志查看器；多房间）
 
 ## S2 结构
 
@@ -41,6 +42,22 @@ npm test           # 22 条单测（node --test test/*.test.ts）
 - 数据：消息 `data/desk-store.json`，会话 `data/sessions.json`，原始日志 `data/logs/`
 
 **S2 收尾注意**：持久化用 JSON（`data/desk-store.json`）；SQLite 放到 S3 再做。WorkBuddy 成员 `enabled:false`（@all 会跳过它）。
+
+## S3 结构（2026-12-27）
+
+| 文件 | 说明 |
+|---|---|
+| `src/core/store.ts` | `DeskStore`（`node:sqlite`，零依赖）：表 rooms / messages / deliveries / sessions / artifacts；`markStaleAsInterrupted()`；sessions 按「房间×成员」 |
+| `src/core/artifacts.ts` | `snapshotDir()` / `diffSnapshots()`：turn 前后对成员工作目录做快照差分（跳过 node_modules/.git/dist…），产物列表 |
+| `electron/main.mjs` | 启动恢复：queued/running → interrupted 并补一条「（上次运行被中断）」消息；新 IPC：`desk:create-room` `desk:get-log` `desk:open-artifact`；每轮起止快照 → 落 artifacts |
+| `src/ui/App.tsx` | 左栏房间列表 + 新建；成员消息加「日志」按钮（原始 JSONL 弹窗）与产物 chip（点击 → 资源管理器定位）；`已中断` 状态 |
+
+**S3 实测（2026-12-27 00:30–00:33）**
+
+- 单测 29/29：新增 store 5 条 + artifacts 2 条（rooms/messages/sessions/deliveries/artifacts + 快照差分）
+- 真机：`@dsh 用工具在当前工作目录创建文件 test_artifact.txt…` → 7.6s 完成，产物 chip `test_artifact.txt · 6B` → `shots/s3_artifacts.png`；`data/desk.db` 落盘（rooms 1 / messages 2 / artifacts 1 / deliveries 1 / sessions 1）
+- 重启恢复：往库中塞一条 running delivery 后重启 → 旧消息+产物仍在、新增「codex 已中断（上次运行被中断）」→ `shots/s3_restart.png`；未自动重跑、未杀进程
+- 已知限制：`data/desk-store.json`（S2 遗留）不再使用；旧 sessions.json 不迁移（新库 sessions 从零开始）；`scripts/smoke.ts` 仍用 JSON 会话存储（独立于 App）
 
 ## S1 原始内容（保留）
 
@@ -86,8 +103,8 @@ node scripts/smoke.ts dsh "..." --new
 - 踩到并修掉的坑：**codex `exec resume` 不接受 `--color`**（首轮 exec 可以）；`resume` 也无 `-s`/`-C`，sandbox 由 `-c windows.sandbox="unelevated"` + 当前 cwd 决定
 - 日志：`data/logs/<turnId>.jsonl`（原始 stdout）+ `<turnId>.stderr.txt`
 
-## 还没做（S3+）
+## 还没做（S4+）
 
-- **S3**：SQLite 持久化、重启恢复（running/queued → interrupted，不自动重跑）、产物扫描与定位、日志查看器、多房间
-- **S4**：安全加固（工作区校验）、NSIS 安装包、启动自检
+- **S4**：安全加固（工作区路径校验：拒根目录/主目录/系统目录）、启动自检、NSIS 安装包（electron-builder）
 - WorkBuddy 成员接入（等 `CODEBUDDY_API_KEY` 或官方开放 CLI）
+- 协调者（S5，可选）：结构化计划 JSON + 用户确认后派发

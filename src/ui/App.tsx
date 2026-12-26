@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 type Member = { id: string; name: string; engine: string; enabled: boolean };
+type Room = { id: string; name: string; createdAt: number };
+type Artifact = { path: string; size: number; mtimeMs: number };
 type Message = {
   id: string;
   roomId: string;
@@ -12,6 +14,7 @@ type Message = {
   turnId?: string;
   status?: string;
   durationMs?: number;
+  artifacts?: Artifact[];
 };
 type Delivery = {
   turnId: string;
@@ -24,16 +27,20 @@ type Delivery = {
 };
 
 const COLORS = ['#2f6fed', '#8b5cf6', '#0e9f6e', '#e0701a', '#0891b2'];
+const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+const fmtSize = (n: number) => (n < 1024 ? `${n}B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)}KB` : `${(n / 1024 / 1024).toFixed(1)}MB`);
 
 export default function App() {
   const [members, setMembers] = useState<Member[]>([]);
+  const [rooms, setRooms] = useState<Room[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [active, setActive] = useState<Record<string, Delivery>>({});
   const [tab, setTab] = useState<string>('all');
   const [draft, setDraft] = useState('');
   const [err, setErr] = useState('');
-  const [roomId, setRoomId] = useState('default');
-  const [roomName, setRoomName] = useState('默认房间');
+  const [roomId, setRoomId] = useState('');
+  const [newRoom, setNewRoom] = useState('');
+  const [logView, setLogView] = useState<{ title: string; text: string } | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -41,10 +48,8 @@ export default function App() {
     (window as any).desk.init().then((s: any) => {
       setMembers(s.members);
       setMessages(s.messages);
-      if (s.rooms && s.rooms[0]) {
-        setRoomId(s.rooms[0].id);
-        setRoomName(s.rooms[0].name);
-      }
+      setRooms(s.rooms || []);
+      if (s.rooms && s.rooms[0]) setRoomId(s.rooms[0].id);
       const map: Record<string, Delivery> = {};
       (s.deliveries || []).forEach((d: Delivery) => (map[d.turnId] = d));
       setActive(map);
@@ -76,23 +81,30 @@ export default function App() {
         });
       }),
     );
+    offs.push(
+      (window as any).desk.onRoom((r: Room) => {
+        setRooms((prev) => (prev.some((x) => x.id === r.id) ? prev : [...prev, r]));
+      }),
+    );
     return () => offs.forEach((f) => f());
   }, []);
 
   useEffect(() => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, active]);
+  }, [messages, active, roomId]);
 
   const nameOf = (id?: string) => members.find((m) => m.id === id)?.name || id || '';
   const colorOf = (id?: string) => COLORS[Math.max(0, members.findIndex((m) => m.id === id)) % COLORS.length];
 
   const shown = useMemo(
     () =>
-      messages.filter((m) =>
-        tab === 'all' ? true : m.sender === 'member' ? m.memberId === tab : (m.targets || []).includes(tab),
-      ),
-    [messages, tab],
+      messages.filter((m) => {
+        if (m.roomId !== roomId) return false;
+        if (tab === 'all') return true;
+        return m.sender === 'member' ? m.memberId === tab : (m.targets || []).includes(tab);
+      }),
+    [messages, tab, roomId],
   );
 
   const suggestion = useMemo(() => {
@@ -122,6 +134,24 @@ export default function App() {
     }
   }
 
+  async function createRoom() {
+    const name = newRoom.trim();
+    if (!name) return;
+    const r: Room = await (window as any).desk.createRoom({ name });
+    setRooms((prev) => (prev.some((x) => x.id === r.id) ? prev : [...prev, r]));
+    setRoomId(r.id);
+    setNewRoom('');
+    setTab('all');
+  }
+
+  async function showLog(m: Message) {
+    const r = await (window as any).desk.getLog({ turnId: m.turnId });
+    setLogView({
+      title: `${nameOf(m.memberId)} 的原始日志②${m.turnId?.slice(0, 8)}`,
+      text: r.ok ? r.text || '（日志为空）' : `读取失败：${r.error || ''}`,
+    });
+  }
+
   const activeList = Object.values(active).filter((d) => tab === 'all' || d.memberId === tab);
   const isBusy = (id: string) => Object.values(active).some((d) => d.memberId === id);
 
@@ -129,7 +159,32 @@ export default function App() {
     <div className="app">
       <aside className="side">
         <div className="brand">调度台</div>
-        <div className="room">{roomName}</div>
+
+        <div className="sec">房间</div>
+        {rooms.map((r) => (
+          <button
+            key={r.id}
+            className={'room-item' + (r.id === roomId ? ' on' : '')}
+            onClick={() => {
+              setRoomId(r.id);
+              setTab('all');
+            }}
+          >
+            {r.name}
+          </button>
+        ))}
+        <div className="new-room">
+          <input
+            value={newRoom}
+            onChange={(e) => setNewRoom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') createRoom();
+            }}
+            placeholder="新房间名…"
+          />
+          <button onClick={createRoom}>＋</button>
+        </div>
+
         <div className="sec">成员</div>
         {members.map((m) => (
           <div key={m.id} className={'member' + (m.enabled ? '' : ' off')}>
@@ -172,10 +227,39 @@ export default function App() {
                 <div className="body">
                   <div className="meta">
                     <span>{nameOf(m.memberId)}</span>
-                    <span className={'st ' + (m.status || '')}>{m.status === 'done' ? '完成' : m.status === 'cancelled' ? '已取消' : m.status === 'failed' ? '失败' : ''}</span>
+                    <span className={'st ' + (m.status || '')}>
+                      {m.status === 'done'
+                        ? '完成'
+                        : m.status === 'cancelled'
+                          ? '已取消'
+                          : m.status === 'failed'
+                            ? '失败'
+                            : m.status === 'interrupted'
+                              ? '已中断'
+                              : ''}
+                    </span>
                     {m.durationMs ? <span className="dur">{(m.durationMs / 1000).toFixed(1)}s</span> : null}
+                    {m.turnId ? (
+                      <button className="logbtn" onClick={() => showLog(m)}>
+                        日志
+                      </button>
+                    ) : null}
                   </div>
                   <div className={'bubble member' + (m.status === 'failed' ? ' bad' : '')}>{m.text}</div>
+                  {m.artifacts && m.artifacts.length > 0 && (
+                    <div className="arts">
+                      {m.artifacts.map((a) => (
+                        <button
+                          key={a.path}
+                          className="art"
+                          title={a.path}
+                          onClick={() => (window as any).desk.openArtifact({ path: a.path })}
+                        >
+                          📄 {baseName(a.path)} · {fmtSize(a.size)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ),
@@ -228,6 +312,18 @@ export default function App() {
           </button>
         </div>
       </main>
+
+      {logView && (
+        <div className="modal-mask" onClick={() => setLogView(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-h">
+              <span>{logView.title}</span>
+              <button onClick={() => setLogView(null)}>关闭</button>
+            </div>
+            <pre className="modal-body">{logView.text}</pre>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

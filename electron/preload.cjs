@@ -12,8 +12,12 @@ contextBridge.exposeInMainWorld('desk', {
   init: () => ipcRenderer.invoke('desk:init'),
   send: (payload) => ipcRenderer.invoke('desk:send', payload),
   cancel: (turnId) => ipcRenderer.invoke('desk:cancel', turnId),
-  resetSession: (memberId) => ipcRenderer.invoke('desk:reset-session', memberId),
+  resetSession: (payload) => ipcRenderer.invoke('desk:reset-session', payload),
+  createRoom: (payload) => ipcRenderer.invoke('desk:create-room', payload),
+  getLog: (payload) => ipcRenderer.invoke('desk:get-log', payload),
+  openArtifact: (payload) => ipcRenderer.invoke('desk:open-artifact', payload),
   onMessage: on('desk:message'),
   onDelivery: on('desk:delivery'),
   onEvent: on('desk:event'),
+  onRoom: on('desk:room'),
 });
