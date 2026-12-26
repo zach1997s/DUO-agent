@@ -11,6 +11,7 @@ function on(channel) {
 contextBridge.exposeInMainWorld('desk', {
   init: () => ipcRenderer.invoke('desk:init'),
   send: (payload) => ipcRenderer.invoke('desk:send', payload),
+  plan: (payload) => ipcRenderer.invoke('desk:plan', payload),
   cancel: (turnId) => ipcRenderer.invoke('desk:cancel', turnId),
   resetSession: (payload) => ipcRenderer.invoke('desk:reset-session', payload),
   createRoom: (payload) => ipcRenderer.invoke('desk:create-room', payload),

@@ -383,3 +383,80 @@ body {
   font-size: 12px;
   line-height: 1.6;
 }
+
+/* ---- S5: coordinator plan ---- */
+.composer-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 88px;
+}
+.composer-btns .send {
+  width: 100%;
+  flex: 1;
+}
+.planbtn {
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #2f6fed;
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.planbtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.plan-card {
+  margin: 0 14px 8px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.plan-h {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  color: #1e3a8a;
+  margin-bottom: 6px;
+}
+.plan-h button {
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  font-size: 12px;
+}
+.plan-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 3px 0;
+}
+.plan-tag {
+  color: #fff;
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  flex: none;
+}
+.plan-task {
+  color: #1f2937;
+  line-height: 1.5;
+}
+.plan-foot {
+  margin-top: 8px;
+  text-align: right;
+}
+.plan-go {
+  border: none;
+  background: #2f6fed;
+  color: #fff;
+  border-radius: 6px;
+  padding: 4px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}

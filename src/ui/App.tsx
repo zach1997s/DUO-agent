@@ -26,6 +26,8 @@ type Delivery = {
   done?: boolean;
 };
 type SelfCheck = { id: string; name: string; engine: string; ok: boolean; messages: string[] };
+type PlanAssignment = { member: string; task: string };
+type Plan = { summary: string; assignments: PlanAssignment[] };
 
 const COLORS = ['#2f6fed', '#8b5cf6', '#0e9f6e', '#e0701a', '#0891b2'];
 const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
@@ -43,6 +45,8 @@ export default function App() {
   const [newRoom, setNewRoom] = useState('');
   const [logView, setLogView] = useState<{ title: string; text: string } | null>(null);
   const [selfcheck, setSelfcheck] = useState<SelfCheck[]>([]);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [planning, setPlanning] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -150,9 +154,37 @@ export default function App() {
   async function showLog(m: Message) {
     const r = await (window as any).desk.getLog({ turnId: m.turnId });
     setLogView({
-      title: `${nameOf(m.memberId)} 的原始日志②${m.turnId?.slice(0, 8)}`,
+      title: `${nameOf(m.memberId)} 的原始日志 · ${m.turnId?.slice(0, 8)}`,
       text: r.ok ? r.text || '（日志为空）' : `读取失败：${r.error || ''}`,
     });
+  }
+
+  async function makePlan() {
+    const goal = draft.trim();
+    if (!goal) {
+      setErr('先在输入框里写目标，再点「规划」');
+      return;
+    }
+    setPlanning(true);
+    setErr('');
+    try {
+      const r = await (window as any).desk.plan({ goal });
+      if (!r.ok) setErr(r.error || '规划失败');
+      else setPlan(r.plan);
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
+    }
+    setPlanning(false);
+  }
+
+  async function dispatchPlan() {
+    if (!plan) return;
+    for (const a of plan.assignments) {
+      const r = await (window as any).desk.send({ roomId, text: `@${a.member} ${a.task}` });
+      if (!r.ok) setErr(r.error || '派发失败');
+    }
+    setPlan(null);
+    setDraft('');
   }
 
   const activeList = Object.values(active).filter((d) => tab === 'all' || d.memberId === tab);
@@ -301,6 +333,28 @@ export default function App() {
 
         {err && <div className="err">{err}</div>}
 
+        {plan && (
+          <div className="plan-card">
+            <div className="plan-h">
+              <span>协调者计划{plan.summary ? `：${plan.summary}` : ''}</span>
+              <button onClick={() => setPlan(null)}>放弃</button>
+            </div>
+            {plan.assignments.map((a, i) => (
+              <div key={i} className="plan-item">
+                <span className="plan-tag" style={{ background: colorOf(a.member) }}>
+                  {nameOf(a.member)}
+                </span>
+                <span className="plan-task">{a.task}</span>
+              </div>
+            ))}
+            <div className="plan-foot">
+              <button className="plan-go" onClick={dispatchPlan}>
+                确认派发（{plan.assignments.length} 条）
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="composer">
           {suggestion && suggestion.list.length > 0 && (
             <div className="sugg">
@@ -322,9 +376,14 @@ export default function App() {
             }}
             placeholder="输入消息，@dsh / @codex / @豆包 / @all …（Enter 发送，Shift+Enter 换行）"
           />
-          <button className="send" onClick={send}>
-            发送
-          </button>
+          <div className="composer-btns">
+            <button className="planbtn" onClick={makePlan} disabled={planning} title="让协调者把输入框里的目标拆成分派计划">
+              {planning ? '规划中…' : '规划'}
+            </button>
+            <button className="send" onClick={send}>
+              发送
+            </button>
+          </div>
         </div>
       </main>
 

@@ -9,6 +9,7 @@ import { parseMentions } from '../dist/core/router.js';
 import { snapshotDir, diffSnapshots } from '../dist/core/artifacts.js';
 import { validateWorkspaceDir } from '../dist/core/workspace.js';
 import { selfCheckMembers } from '../dist/core/selfcheck.js';
+import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
 
 // Electron 的 ESM 主进程不提供具名导出 —— 用 createRequire 拿 CJS 的 electron API
 const require = createRequire(import.meta.url);
@@ -85,6 +86,23 @@ ipcMain.handle('desk:init', () => ({
 }));
 
 ipcMain.handle('desk:send', (_e, payload) => sendMessage(payload));
+
+// ---------- S5 协调者：计划 JSON → 用户确认 → 派发 ----------
+ipcMain.handle('desk:plan', (_e, payload) => planGoal(payload));
+
+async function planGoal(payload) {
+  const goal = String(payload?.goal ?? '').trim();
+  if (!goal) return { ok: false, error: '空目标' };
+  const planner = members.find((m) => m.enabled && m.engine === 'dsh') || members.find((m) => m.enabled);
+  if (!planner) return { ok: false, error: '没有可用的成员来当协调者' };
+  const promptText = buildPlannerPrompt(goal, members);
+  const sub = scheduler.submit({ member: planner, prompt: promptText, sessionId: null, logDir: LOGS, turnId: randomUUID() });
+  const res = await sub.promise;
+  if (res.status !== 'done') return { ok: false, error: res.error || `协调者 ${planner.name} 调用失败（${res.status}）` };
+  const parsed = parsePlan(res.finalText, members);
+  if (!parsed.ok) return { ok: false, error: `计划解析失败：${parsed.error}`, raw: (res.finalText || '').slice(0, 600) };
+  return { ok: true, plan: parsed.plan, planner: planner.id };
+}
 
 ipcMain.handle('desk:cancel', (_e, turnId) => {
   const sub = subs.get(String(turnId));
@@ -256,13 +274,54 @@ function createWindow() {
         }
       }, 800);
     }
+    if (process.env.DESK_PLAN_AUTO) {
+      const goal = process.env.DESK_PLAN_AUTO;
+      setTimeout(async () => {
+        try {
+          const js = `(() => { const ta = document.querySelector('.composer textarea'); const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set; s.call(ta, ${JSON.stringify(goal)}); ta.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.planbtn').click(); })()`;
+          await win.webContents.executeJavaScript(js);
+        } catch (e) {
+          console.error('[plan_auto] err', e);
+        }
+      }, 900);
+    }
     if (process.env.DESK_SHOT) {
       const t0 = Date.now();
+      let fired = false;
+      let dispatched = false;
+      let clickedAt = 0;
       const tick = setInterval(async () => {
-        const busy = deliveries.size;
+        if (fired) return;
         const waited = Date.now() - t0;
-        const base = process.env.DESK_AUTO ? 2500 : 1500;
-        if ((waited > base && busy === 0) || waited > 150000) {
+        let shoot = false;
+        if (process.env.DESK_PLAN_AUTO) {
+          if (waited > 2000) {
+            let hasPlan = false;
+            try {
+              hasPlan = await win.webContents.executeJavaScript("!!document.querySelector('.plan-card')");
+            } catch {}
+            if (hasPlan && process.env.DESK_PLAN_DISPATCH && !dispatched) {
+              dispatched = true;
+              clickedAt = Date.now();
+              try {
+                await win.webContents.executeJavaScript("document.querySelector('.plan-go') && document.querySelector('.plan-go').click()");
+              } catch {}
+              return;
+            }
+            if (process.env.DESK_PLAN_DISPATCH) {
+              shoot = dispatched && deliveries.size === 0 && Date.now() - clickedAt > 3000;
+            } else {
+              shoot = hasPlan;
+            }
+            if (waited > 150000) shoot = true;
+          }
+        } else {
+          const busy = deliveries.size;
+          const base = process.env.DESK_AUTO ? 2500 : 1500;
+          shoot = (waited > base && busy === 0) || waited > 150000;
+        }
+        if (shoot) {
+          fired = true;
           clearInterval(tick);
           try {
             const img = await win.webContents.capturePage();

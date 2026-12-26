@@ -11,7 +11,7 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 35 条单测（node --test test/*.test.ts）
+npm test           # 41 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
@@ -20,6 +20,7 @@ npm test           # 35 条单测（node --test test/*.test.ts）
 - **S2 聊天界面**：完成（Electron 45 + React 19 + Vite 8；主进程路由、斥候队列、成员页签、流式事件推送）
 - **S3 持久化与恢复**：完成（SQLite `node:sqlite`：`data/desk.db`；重启把 queued/running 标 interrupted 不重跑；产物扫描+定位；日志查看器；多房间）
 - **S4 安全加固与安装包**：完成（工作区校验；启动自检；codex 路径自动解析；electron-builder NSIS → `release\DUO-agent-Setup-0.3.0.exe`）
+- **S5 协调者**：完成（「规划」按钮 → 协调者 dsh 出计划 JSON → 界面确认卡 → 逐条派发；`src/core/planner.ts`）
 
 ## S2 结构
 
@@ -78,6 +79,22 @@ npm test           # 35 条单测（node --test test/*.test.ts）
 - 自检生效案例：打包后首跑捕获到 Codex 更新换路径（原硬编码 6345be… 失效），随之加 `resolveCodexExe()`
 - 构建依赖镜像：`ELECTRON_MIRROR` + `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror
 
+**S5 协调者（2026-12-27 01:08–01:14）**
+
+| 文件 | 说明 |
+|---|---|
+| `src/core/planner.ts` | `buildPlannerPrompt(goal, members)`（要求只输出 JSON）；`parsePlan(text, members)`（抽代码块/裸 JSON，成员 id 或中文名映射，校验 1–4 条、非空、成员必须启用） |
+| `electron/main.mjs` | IPC `desk:plan`：用 dsh 当协调者跑一次无状态 turn → `parsePlan` → 返回计划（不落聊天记录、不建 delivery） |
+| `src/ui/App.tsx` | 输入框旁「规划」按钮；计划卡片（summary + 各条 member/task + 「确认派发」/「放弃」）；确认后逐条 `@成员 task` 走正常发送链路 |
+
+**S5 实测**
+
+- 单测 **41/41**（+planner 6 条）
+- 真机 UI 流程（`DESK_PLAN_AUTO` 模拟输入+点「规划」→ 卡片出现 → `DESK_PLAN_DISPATCH` 点「确认派发」）：
+  - 目标「用 dsh 和 codex 分别用一句话解释什么是多线程」→ 协调者 dsh 输出计划「让 dsh 和 codex 各自用一句话解释多线程」2 条 → `shots/s5_plan.png`
+  - 确认派发 → 生成两条 `@dsh …` / `@codex …` 消息 → dsh 6.5s、codex 17.6s 各自作答 → `shots/s5_dispatch.png`
+- 约定：协调者固定用 dsh（`engine==='dsh'` 的第一个启用成员，找不到就取第一个启用的）；计划不自动执行、必须人工点确认；最多 4 条
+
 ## S1 原始内容（保留）
 
 > 本地多 agent 聊天调度台 —— 方案见 `..\方案设计\最终方案_v1.md`；本目录是 **S1 运行内核**（无 UI，Node 直接跑）。
@@ -122,8 +139,7 @@ node scripts/smoke.ts dsh "..." --new
 - 踩到并修掉的坑：**codex `exec resume` 不接受 `--color`**（首轮 exec 可以）；`resume` 也无 `-s`/`-C`，sandbox 由 `-c windows.sandbox="unelevated"` + 当前 cwd 决定
 - 日志：`data/logs/<turnId>.jsonl`（原始 stdout）+ `<turnId>.stderr.txt`
 
-## 还没做（S5+）
+## 还没做（后续）
 
 - WorkBuddy 成员接入（等 `CODEBUDDY_API_KEY` 或官方开放 CLI）
-- 协调者（S5，可选）：结构化计划 JSON + 用户确认后派发
 - 代码签名（消除 SmartScreen 提示）、自动更新
