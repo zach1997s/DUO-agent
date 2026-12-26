@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a2b275-ff09-7b03-9b3a-1cebeff18d69"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\Lenovo\\.codex\\config.toml): `disable_response_storage` is ignored.","severity":"warning"}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (C:\\Users\\Lenovo\\.codex\\config.toml): `disable_response_storage` is ignored.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"上一轮你要求我只回复一个字“好”，我照做了。","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":21202,"cached_input_tokens":20736,"cache_write_input_tokens":0,"output_tokens":49,"reasoning_output_tokens":32}}

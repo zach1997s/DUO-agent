@@ -1,0 +1,29 @@
+{
+  "members": [
+    {
+      "id": "dsh",
+      "name": "dsh",
+      "engine": "dsh",
+      "cwd": "D:\\workbuddykj\\多agent协同\\任务1\\调度台\\data\\workspaces\\dsh"
+    },
+    {
+      "id": "codex",
+      "name": "codex",
+      "engine": "codex",
+      "cwd": "D:\\workbuddykj\\多agent协同\\任务1\\调度台\\data\\workspaces\\codex"
+    },
+    {
+      "id": "doubao",
+      "name": "豆包",
+      "engine": "doubao",
+      "cwd": "D:\\workbuddykj\\多agent协同\\任务1\\调度台\\data\\workspaces\\doubao"
+    },
+    {
+      "id": "workbuddy",
+      "name": "WorkBuddy",
+      "engine": "workbuddy",
+      "cwd": "D:\\workbuddykj\\多agent协同\\任务1\\调度台\\data\\workspaces\\workbuddy",
+      "enabled": false
+    }
+  ]
+}
