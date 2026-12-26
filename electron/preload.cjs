@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('desk', {
   send: (payload) => ipcRenderer.invoke('desk:send', payload),
   plan: (payload) => ipcRenderer.invoke('desk:plan', payload),
   cancelPlan: () => ipcRenderer.invoke('desk:cancel-plan'),
+  dispatchPlan: (payload) => ipcRenderer.invoke('desk:dispatch-plan', payload),
   cancel: (turnId) => ipcRenderer.invoke('desk:cancel', turnId),
   resetSession: (payload) => ipcRenderer.invoke('desk:reset-session', payload),
   createRoom: (payload) => ipcRenderer.invoke('desk:create-room', payload),

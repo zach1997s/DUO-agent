@@ -47,6 +47,7 @@ export default function App() {
   const [selfcheck, setSelfcheck] = useState<SelfCheck[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planning, setPlanning] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -101,8 +102,8 @@ export default function App() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, active, roomId]);
 
-  const nameOf = (id?: string) => members.find((m) => m.id === id)?.name || id || '';
-  const colorOf = (id?: string) => COLORS[Math.max(0, members.findIndex((m) => m.id === id)) % COLORS.length];
+  const nameOf = (id?: string) => (id === 'coordinator' ? '协调者' : members.find((m) => m.id === id)?.name || id || '');
+  const colorOf = (id?: string) => (id === 'coordinator' ? '#1f2937' : COLORS[Math.max(0, members.findIndex((m) => m.id === id)) % COLORS.length]);
 
   const shown = useMemo(
     () =>
@@ -178,11 +179,16 @@ export default function App() {
   }
 
   async function dispatchPlan() {
-    if (!plan) return;
-    for (const a of plan.assignments) {
-      const r = await (window as any).desk.send({ roomId, text: `@${a.member} ${a.task}` });
+    if (!plan || dispatching) return;
+    setDispatching(true);
+    setErr('');
+    try {
+      const r = await (window as any).desk.dispatchPlan({ roomId, plan });
       if (!r.ok) setErr(r.error || '派发失败');
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
     }
+    setDispatching(false);
     setPlan(null);
     setDraft('');
   }
@@ -349,8 +355,8 @@ export default function App() {
               </div>
             ))}
             <div className="plan-foot">
-              <button className="plan-go" onClick={dispatchPlan}>
-                确认派发（{plan.assignments.length} 条）
+              <button className="plan-go" onClick={dispatchPlan} disabled={dispatching}>
+                {dispatching ? '派发中…（等回执并汇总）' : `确认派发（${plan.assignments.length} 条）`}
               </button>
             </div>
           </div>

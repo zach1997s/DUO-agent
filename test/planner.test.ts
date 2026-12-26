@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlannerPrompt, parsePlan } from '../src/core/planner.ts';
+import { buildPlannerPrompt, parsePlan, buildSummaryPrompt } from '../src/core/planner.ts';
 
 const members = [
   { id: 'dsh', name: 'dsh' },
@@ -51,4 +51,17 @@ test('parsePlan：拒绝超过 4 条 / 空任务 / 无 JSON', () => {
   assert.equal(parsePlan('{"assignments":[{"member":"dsh","task":"  "}]}', members).ok, false);
   assert.equal(parsePlan('没有 JSON 的废话', members).ok, false);
   assert.equal(parsePlan('{"assignments":[]}', members).ok, false);
+});
+
+test('buildSummaryPrompt：包含计划概述与各成员回执，无回执也不崩', () => {
+  const p = buildSummaryPrompt('分工', [
+    { memberName: 'dsh', task: '做A', body: 'A 的结论' },
+    { memberName: 'codex', task: '做B', body: 'B 的结论' },
+  ]);
+  assert.match(p, /分工/);
+  assert.match(p, /- dsh（任务：做A）/);
+  assert.match(p, /A 的结论/);
+  assert.match(p, /codex/);
+  const p2 = buildSummaryPrompt('x', []);
+  assert.match(p2, /各成员回执/);
 });

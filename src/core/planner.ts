@@ -70,3 +70,23 @@ export function parsePlan(text: string, members: PlanMember[]): { ok: boolean; p
   }
   return { ok: true, plan: { summary: String(raw?.summary ?? '').trim(), assignments: out } };
 }
+
+/** S12：分派执行后的回执汇总 prompt（协调者把各成员结果合成一段结论） */
+export interface SummaryReceipt {
+  memberName: string;
+  task: string;
+  body: string;
+}
+
+export function buildSummaryPrompt(planSummary: string, receipts: SummaryReceipt[]): string {
+  const parts = receipts.map((r) => `- ${r.memberName}（任务：${String(r.task || '').slice(0, 200)}）：\n${String(r.body || '').slice(0, 1500)}`);
+  return [
+    '你是调度台的任务协调者。下面是一次分派计划的执行回执，请用中文写一份简明总结（要点式，≤400 字）。',
+    '要求：只依据下面的回执内容，不要虚构；指出主要结论、分歧与待办。',
+    '',
+    `计划概述：${String(planSummary || '').slice(0, 300)}`,
+    '',
+    '各成员回执：',
+    ...parts,
+  ].join('\n');
+}

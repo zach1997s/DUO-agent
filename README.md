@@ -28,6 +28,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S8 WorkBuddy 成员接入**：完成（官方 WorkBuddy Code CLI 2.192.0 登录后可用；`src/core/adapters/workbuddy.ts` 真实现；成员 enabled；版本 0.5.0）
 - **S10 对话修正**：完成（@提及剥离后再发给成员——修 dsh「子代理树」怪回复；WorkBuddy 收到 result 即收尾——64s→几秒；版本 0.5.3）
 - **S11 轻量群聊共享上下文**：完成（发消息给成员时自动附上「其他成员近期发言」最近 6 条/每条 ≤500 字，供参考不必回应；版本 0.6.0）
+- **S12 派发→收结果→协调者汇总**：完成（「确认派发」改为一次性 IPC：逐条派发 → 等全部 turn 结束 → 收各成员回执 → 协调者 dsh 出一段「协调者汇总」消息；版本 0.7.0）
 
 ## S2 结构
 
@@ -154,6 +155,14 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - `main.sendMessage`：取同房间历史里的 member 回复（排除目标成员自己的）→ 附上下文后作为该成员的 prompt；只带纯文本（不含思考/工具过程）；房间无他人回复时不附。
 - 原生 session 仍各自独立（附的是摘要式背景，不是共享历史）。
 - 测试 50/50（+context 3 条）。
+
+## S12 派发→收结果→协调者汇总（2026-12-27 03:32–03:40，v0.7.0）
+
+- `planner.ts`：新增 `buildSummaryPrompt(planSummary, receipts[])`（只依据回执、≤400 字、指出结论/分歧/待办；单条回执截 1500 字）
+- `main.mjs`：新 IPC `desk:dispatch-plan`：逐条 `sendMessage('@member task')` → 收集各自 turnId → 等全部 `sub.promise` 结束 → 组装回执 → 用 dsh 跑一次汇总 turn（可被「取消规划」取消）→ 落一条 `memberId='coordinator'` 的消息（`【协调者汇总】…`，带 turnId 可看日志）
+- `preload.cjs`：`dispatchPlan(payload)`；`App.tsx`：按钮改调新 API，派发中显示「派发中…（等回执并汇总）」并禁用；协调者消息名字/颜色特殊显示（深色「协调者」）
+- 各成员仍各自独立会话，回执为纯文本 finalText；失败/取消以「（failed：…）」形式进入回执
+- 测试 51/51（+planner summary 用例 1）
 
 ## S1 原始内容（保留）
 

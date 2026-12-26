@@ -9,7 +9,7 @@ import { parseMentions, stripMentions } from '../dist/core/router.js';
 import { snapshotDirAsync, diffSnapshots } from '../dist/core/artifacts.js';
 import { validateWorkspaceDir } from '../dist/core/workspace.js';
 import { selfCheckMembers } from '../dist/core/selfcheck.js';
-import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
+import { buildPlannerPrompt, parsePlan, buildSummaryPrompt } from '../dist/core/planner.js';
 import { withGroupContext } from '../dist/core/context.js';
 
 // Electron 的 ESM 主进程不提供具名导出 —— 用 createRequire 拿 CJS 的 electron API
@@ -169,7 +169,77 @@ async function planGoal(payload) {
   return { ok: true, plan: parsed.plan, planner: planner.id };
 }
 
+// ---------- S12：确认派发 → 自动等各成员回执 → 协调者汇总 ----------
+handle('desk:dispatch-plan', async (_e, payload) => dispatchPlan(payload));
+
+async function dispatchPlan(payload) {
+  const roomId = payload?.roomId ?? store.listRooms()[0].id;
+  const plan = payload?.plan;
+  if (!plan || !Array.isArray(plan.assignments) || !plan.assignments.length) return { ok: false, error: '空计划' };
+  if (!store.listRooms().some((r) => r.id === roomId)) return { ok: false, error: '房间不存在' };
+
+  const items = [];
+  for (const a of plan.assignments) {
+    const r = sendMessage({ roomId, text: `@${a.member} ${a.task}` });
+    if (!r.ok) return { ok: false, error: r.error || '派发失败' };
+    for (const tid of r.turns || []) items.push({ memberId: a.member, task: a.task, turnId: tid });
+  }
+
+  // 等这批 turn 全部结束（失败/取消也算结束）
+  const resByTurn = new Map();
+  for (const it of items) {
+    const sub = subs.get(it.turnId);
+    if (!sub) continue;
+    try {
+      resByTurn.set(it.turnId, await sub.promise);
+    } catch {}
+  }
+
+  const memberName = (id) => members.find((mm) => mm.id === id)?.name || id;
+  const receipts = items.map((it) => {
+    const res = resByTurn.get(it.turnId);
+    const body = res
+      ? res.status === 'done'
+        ? res.finalText || '（无输出）'
+        : `（${res.status}${res.error ? '：' + res.error : ''}）`
+      : '（无结果）';
+    return { memberName: memberName(it.memberId), task: it.task, body };
+  });
+
+  const planner = members.find((m) => m.enabled && m.engine === 'dsh') || members.find((m) => m.enabled);
+  if (!planner) return { ok: true, summary: null, note: '没有可用的成员来汇总' };
+
+  const summaryPrompt = buildSummaryPrompt(plan.summary || '', receipts);
+  const sumTurn = randomUUID();
+  const sub = scheduler.submit({ member: planner, prompt: summaryPrompt, sessionId: null, logDir: LOGS, turnId: sumTurn });
+  planSub = sub; // 汇总阶段也允许「取消规划」取消
+  let sres;
+  try {
+    sres = await sub.promise;
+  } finally {
+    if (planSub === sub) planSub = null;
+  }
+  const ok = sres.status === 'done' && !!sres.finalText;
+  const text = ok ? sres.finalText : `（汇总失败：${sres.error || sres.status}）`;
+  const msg = {
+    id: randomUUID(),
+    roomId,
+    sender: 'member',
+    memberId: 'coordinator',
+    text: `【协调者汇总】\n${text}`,
+    ts: Date.now(),
+    turnId: sumTurn,
+    status: ok ? 'done' : 'failed',
+    durationMs: sres.durationMs,
+    artifacts: [],
+  };
+  store.addMessage(msg);
+  broadcast('desk:message', msg);
+  return { ok: true, summary: text };
+}
+
 // S7：协调者规划可取消
+
 handle('desk:cancel-plan', () => {
   if (!planSub) return { ok: false, error: '没有正在进行的规划' };
   planSub.cancel();

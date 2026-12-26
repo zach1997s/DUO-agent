@@ -1,6 +1,6 @@
 {
   "name": "duo-agent-desk",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "DUO-agent 调度台：本地多 agent 聊天调度台（Electron）",
