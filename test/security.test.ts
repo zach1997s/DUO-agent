@@ -58,3 +58,12 @@ test('workspace: 拒绝主目录下的 AppData（含子目录）；主目录其�
   assert.equal(validateWorkspaceDir('C://Users//tester//AppData//Roaming//x', O).ok, false);
   assert.equal(validateWorkspaceDir('C://Users//tester//proj//AppData', O).ok, true);
 });
+
+test('workspace: 本应用自己的数据目录（%APPDATA%/duo-agent-desk）例外放行（打包版默认工作区）', () => {
+  const ad = process.env.APPDATA;
+  if (!ad) return;
+  // 动态 import path 避免顶部再改
+  // @ts-ignore
+  const p = ad + '\\\\duo-agent-desk\\\\data\\\\workspaces\\\\dsh';
+  assert.equal(validateWorkspaceDir(p, O).ok, true);
+});
