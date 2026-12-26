@@ -59,7 +59,10 @@ export const doubaoAdapter: Adapter = {
           const msg = typeof o.result === 'string' ? o.result : JSON.stringify(o.result ?? o.subtype ?? 'error');
           return { kind: 'error', message: msg };
         }
-        return { kind: 'text', text: String(o.result?.content ?? ''), final: true };
+        // S6：result 可能是字符串，也可能是 {content} 对象
+        const rt: any = o.result;
+        const rtxt = typeof rt === 'string' ? rt : String(rt?.content ?? '');
+        return { kind: 'text', text: rtxt, final: true };
       default:
         return { kind: 'raw', text: line };
     }

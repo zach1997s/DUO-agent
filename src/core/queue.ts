@@ -13,6 +13,10 @@ export interface SubmitOptions {
   onEvent?: (ev: NormalizedEvent) => void;
   adapter?: RunOptions['adapter'];
   softTimeoutMs?: number;
+  /** 真正拿到执行槽、启动子进程之前调用（此时读 session / 拍基线快照才是对的） */
+  onStart?: () => void;
+  /** turn 结束（成功或失败）时、释放成员槽位之前调用（用于落 session / 产物 / 消息） */
+  onFinish?: (res: TurnResult) => void;
 }
 
 export interface Submission {
@@ -55,7 +59,9 @@ export class Scheduler {
     const promise = new Promise<TurnResult>((resolve) => {
       resolveFn = resolve;
     });
-    const job: Job = { turnId, req: { ...req, turnId }, opts, resolve: resolveFn, cancelled: false };
+    // S6：保留调用方 req 对象引用（onStart 里可以补 sessionId，runner 才能拿到）
+    req.turnId = turnId;
+    const job: Job = { turnId, req, opts, resolve: resolveFn, cancelled: false };
     this.queue.push(job);
     this.pump();
     return {
@@ -89,6 +95,27 @@ export class Scheduler {
     this.runningByMember.set(memberId, job);
     this.active++;
 
+    // S6：拿到执行槽的这一刻才通知（读 session / 拍快照应在这里做）
+    try {
+      job.opts.onStart?.();
+    } catch (e) {
+      console.error('[scheduler] onStart error', e);
+    }
+
+    const failResult = (msg: string): TurnResult => ({
+      turnId: job.turnId,
+      status: 'failed',
+      exitCode: null,
+      sessionId: null,
+      finalText: '',
+      error: msg,
+      softTimedOut: false,
+      durationMs: 0,
+      logFile: '',
+      events: [],
+      rawLineCount: 0,
+    });
+
     let handle: TurnHandle;
     try {
       handle = this.run(job.req, {
@@ -97,44 +124,33 @@ export class Scheduler {
         softTimeoutMs: job.opts.softTimeoutMs,
       });
     } catch (e: any) {
+      const res = failResult(String(e?.message ?? e));
+      try {
+        job.opts.onFinish?.(res);
+      } catch {}
       this.finishJob(job);
-      job.resolve({
-        turnId: job.turnId,
-        status: 'failed',
-        exitCode: null,
-        sessionId: null,
-        finalText: '',
-        error: String(e?.message ?? e),
-        softTimedOut: false,
-        durationMs: 0,
-        logFile: '',
-        events: [],
-        rawLineCount: 0,
-      });
+      job.resolve(res);
       return;
     }
     job.handle = handle;
 
     handle.promise.then(
       (res) => {
+        try {
+          job.opts.onFinish?.(res);
+        } catch (e) {
+          console.error('[scheduler] onFinish error', e);
+        }
         this.finishJob(job);
         job.resolve(res);
       },
       (err) => {
+        const res = failResult(String(err?.message ?? err));
+        try {
+          job.opts.onFinish?.(res);
+        } catch {}
         this.finishJob(job);
-        job.resolve({
-          turnId: job.turnId,
-          status: 'failed',
-          exitCode: null,
-          sessionId: null,
-          finalText: '',
-          error: String(err?.message ?? err),
-          softTimedOut: false,
-          durationMs: 0,
-          logFile: '',
-          events: [],
-          rawLineCount: 0,
-        });
+        job.resolve(res);
       },
     );
   }
@@ -151,11 +167,11 @@ export class Scheduler {
       job.handle.cancel();
       return;
     }
-    // 还在排队：直接取消
+    // 还在排队：直接取消（S6）：也要走 onFinish，否则上层 delivery/消息永远停在 queued
     const i = this.queue.indexOf(job);
     if (i >= 0) this.queue.splice(i, 1);
     job.cancelled = true;
-    job.resolve({
+    const res: TurnResult = {
       turnId: job.turnId,
       status: 'cancelled',
       exitCode: null,
@@ -166,6 +182,12 @@ export class Scheduler {
       logFile: '',
       events: [],
       rawLineCount: 0,
-    });
+    };
+    try {
+      job.opts.onFinish?.(res);
+    } catch (e) {
+      console.error('[scheduler] onFinish error', e);
+    }
+    job.resolve(res);
   }
 }

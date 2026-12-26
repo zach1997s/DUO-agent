@@ -132,7 +132,15 @@ export class DeskStore {
       memberId: r.member_id ?? null,
       text: String(r.text),
       ts: Number(r.ts),
-      targets: r.targets ? JSON.parse(String(r.targets)) : null,
+      targets: (() => {
+        if (!r.targets) return null;
+        try {
+          const v = JSON.parse(String(r.targets));
+          return Array.isArray(v) ? v : null;
+        } catch {
+          return null;
+        }
+      })(),
       turnId: r.turn_id ?? null,
       status: r.status ?? null,
       durationMs: r.duration_ms ?? null,
@@ -217,6 +225,13 @@ export class DeskStore {
   listArtifacts(turnId: string): Artifact[] {
     const rows = this.db.prepare('SELECT path, size, mtime_ms FROM artifacts WHERE turn_id=? ORDER BY id ASC').all(turnId) as any[];
     return rows.map((r) => ({ path: String(r.path), size: Number(r.size), mtimeMs: Number(r.mtime_ms) }));
+  }
+
+  /** S6：openArtifact 白名单——只允许打开登记过的产物路径 */
+  isKnownArtifact(p: string): boolean {
+    if (!p) return false;
+    const r = this.db.prepare('SELECT 1 AS x FROM artifacts WHERE path = ? LIMIT 1').get(p) as any;
+    return !!r;
   }
 
   listArtifactsForTurns(turnIds: string[]): Record<string, Artifact[]> {

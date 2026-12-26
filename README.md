@@ -13,7 +13,7 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 41 条单测（node --test test/*.test.ts）
+npm test           # 43 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
@@ -23,6 +23,7 @@ npm test           # 41 条单测（node --test test/*.test.ts）
 - **S3 持久化与恢复**：完成（SQLite `node:sqlite`：`data/desk.db`；重启把 queued/running 标 interrupted 不重跑；产物扫描+定位；日志查看器；多房间）
 - **S4 安全加固与安装包**：完成（工作区校验；启动自检；codex 路径自动解析；electron-builder NSIS → `release\DUO-agent-Setup-0.3.0.exe`）
 - **S5 协调者**：完成（「规划」按钮 → 协调者 dsh 出计划 JSON → 界面确认卡 → 逐条派发；`src/core/planner.ts`）
+- **S6 狗粮修复**：完成（按三方代码评审修 8 个 P0：onStart/onFinish 时机、workspace realpath、IPC 来源校验/产物白名单、单实例锁+退出清理、取消兜底、runner 健壮性、doubao result、turnId；复评新回归已再修）
 
 ## S2 结构
 
@@ -96,6 +97,21 @@ npm test           # 41 条单测（node --test test/*.test.ts）
   - 目标「用 dsh 和 codex 分别用一句话解释什么是多线程」→ 协调者 dsh 输出计划「让 dsh 和 codex 各自用一句话解释多线程」2 条 → `shots/s5_plan.png`
   - 确认派发 → 生成两条 `@dsh …` / `@codex …` 消息 → dsh 6.5s、codex 17.6s 各自作答 → `shots/s5_dispatch.png`
 - 约定：协调者固定用 dsh（`engine==='dsh'` 的第一个启用成员，找不到就取第一个启用的）；计划不自动执行、必须人工点确认；最多 4 条
+
+## S6 狗粮修复（2026-12-27 01:38–01:52）
+
+| 修复项 | 落点 |
+|---|---|
+| sessionId / 基线快照改在「真正拿到执行槽」时取 | `queue.ts` 新增 `onStart`/`onFinish` 钩子；main 的 `sendMessage` 用 `onStart` 读 session + `snapshotDir`，`onFinish` 里落库（`finalizeTurn`） |
+| 工作区校验 | `workspace.ts`：`realpathSync.native` 双路径比 + 系统目录取环境变量 + 拒 UNC；main：spawn 前再校验一次（非法→记失败消息） |
+| IPC 安全 | main：`handle()` 统一 `isTrustedSender`（file:// 仅 dist-ui；dev 严格 origin）；`openArtifact` 需在 artifacts 表 + 在成员工作区内；`sandbox:true`；`will-navigate`/`setWindowOpenHandler` 拒绝；`DESK_DEV_URL` 仅本机 |
+| 单实例 + 退出清理 | `requestSingleInstanceLock`（拿不到锁 `process.exit(0)`，不进初始化）；`second-instance` 聚焦；`before-quit` 取消运行中 turn + `store.close()`（`quitting` 守卫防关闭后写库） |
+| 取消兜底 | `runner.ts`：`taskkill` 挂 `error` 回退 `child.kill()`；watchdog 3s 升级强杀、8s 仍未关才 `finish`；`logStream.on('error')`；`extractFinal` try/catch；stderr 内存上限 512KB；turnId 安全文件名 |
+| 其它 | `doubao` result 兼容 string；`store` targets JSON.parse 容错 + `isKnownArtifact`；`members.json` 容错回退；`desk:send` 校验 roomId；queue 排队取消也走 `onFinish`（复评抓到的回归） |
+
+**测试**：43/43（+1 queue 排队取消 onFinish）。
+**狗粮第 2 轮**：三家对照修复版复评 → P0 大多确认已修；指出新回归（排队取消不走 onFinish）→ 已修 + 加测试；另补 watchdog 升级、quitting 守卫、sender 严格 origin、openArtifact 工作区校验。
+**仍未修（P1）**：`listArtifactsForTurns` 的 IN 分片、`events` 无上限、`snapshotDir` 同步 IO、doubao always_allow 可配置、planner 可取消、workspace 主目录子目录（AppData 等）拒入。
 
 ## S1 原始内容（保留）
 

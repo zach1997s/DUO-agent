@@ -100,3 +100,57 @@ test('运行中取消透传给 runner', async () => {
   const r = await h1.promise;
   assert.equal(r.status, 'cancelled');
 });
+
+test('onStart 在真正启动前调用（改的 req 能被 run 看到）；onFinish 在 resolve 前调用', async () => {
+  const order: string[] = [];
+  const s = new Scheduler({
+    maxConcurrent: 1,
+    run: ((r: any) => {
+      order.push('run:' + (r.sessionId ?? ''));
+      return {
+        turnId: r.turnId,
+        promise: Promise.resolve({
+          turnId: r.turnId, status: 'done', exitCode: 0, sessionId: r.sessionId, finalText: 'ok',
+          softTimedOut: false, durationMs: 1, logFile: '', events: [], rawLineCount: 0,
+        }),
+        cancel: () => {},
+        isDone: () => true,
+      };
+    }) as any,
+  });
+  const reqObj: any = { member: { id: 'm', name: 'm', engine: 'custom', cwd: 'x' }, prompt: 'p', sessionId: null, logDir: 'x' };
+  const res = await s.submit(reqObj, {
+    onStart: () => {
+      order.push('start');
+      reqObj.sessionId = 'sess-1';
+    },
+    onFinish: () => order.push('finish'),
+  }).promise;
+  assert.deepEqual(order.slice(0, 3), ['start', 'run:sess-1', 'finish']);
+  assert.equal(res.sessionId, 'sess-1');
+});
+
+test('排队中取消：onFinish 也会被调用（cancelled）', async () => {
+  const finished: string[] = [];
+  let finishA1: any = null;
+  const s = new Scheduler({
+    maxConcurrent: 1,
+    run: ((r: any) => {
+      const promise = new Promise<any>((res) => {
+        if (r.prompt === 'A1') {
+          finishA1 = () =>
+            res({ turnId: r.turnId, status: 'done', exitCode: 0, sessionId: null, finalText: 'ok', softTimedOut: false, durationMs: 1, logFile: '', events: [], rawLineCount: 0 });
+        }
+      });
+      return { turnId: r.turnId, promise, cancel: () => {}, isDone: () => false };
+    }) as any,
+  });
+  const h1 = s.submit(req('A', 'A1'));
+  const h2 = s.submit(req('A', 'A2'), { onFinish: (r: any) => finished.push(r.status) });
+  h2.cancel();
+  const r2 = await h2.promise;
+  assert.equal(r2.status, 'cancelled');
+  assert.deepEqual(finished, ['cancelled']);
+  finishA1();
+  await h1.promise;
+});

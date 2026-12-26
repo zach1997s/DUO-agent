@@ -37,19 +37,23 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
   let done = false;
   let child: ChildProcess | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelWatchdog: ReturnType<typeof setTimeout> | null = null;
   let rl: ReturnType<typeof createInterface> | null = null;
   let logStream: ReturnType<typeof createWriteStream> | null = null;
   let resolveFn!: (r: TurnResult) => void;
 
   const startedAt = Date.now();
   mkdirSync(req.logDir, { recursive: true });
-  const logFile = path.join(req.logDir, `${turnId}.jsonl`);
-  const stderrFile = path.join(req.logDir, `${turnId}.stderr.txt`);
+  // S6：turnId 只允许安全字符当文件名（防 `..\` 路径穿越）
+  const fileBase = /^[A-Za-z0-9_-]{1,64}$/.test(turnId) ? turnId : randomUUID();
+  const logFile = path.join(req.logDir, `${fileBase}.jsonl`);
+  const stderrFile = path.join(req.logDir, `${fileBase}.stderr.txt`);
 
   const finish = (partial: Partial<TurnResult> & Pick<TurnResult, 'status'>) => {
     if (done) return;
     done = true;
     if (timer) clearTimeout(timer);
+    if (cancelWatchdog) clearTimeout(cancelWatchdog);
     try {
       rl?.close();
     } catch {}
@@ -87,6 +91,10 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
 
     try {
       logStream = createWriteStream(logFile, { flags: 'a', encoding: 'utf8' });
+      // S6：异步 error（磁盘满/权限）不能变成 uncaughtException 把主进程打崩
+      logStream.on('error', () => {
+        logStream = null;
+      });
     } catch {
       logStream = null;
     }
@@ -134,9 +142,15 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
       });
     }
 
-    // stderr → 原样落文件（诊断用，不进事件流）
+    // stderr → 原样落文件（诊断用，不进事件流）；S6：内存里最多留 512KB
     const stderrChunks: string[] = [];
-    child.stderr?.on('data', (d: Buffer) => stderrChunks.push(d.toString('utf8')));
+    let stderrBytes = 0;
+    child.stderr?.on('data', (d: Buffer) => {
+      if (stderrBytes >= 512 * 1024) return;
+      const s = d.toString('utf8');
+      stderrChunks.push(s);
+      stderrBytes += s.length;
+    });
 
     // 软截止：只提示，不杀
     const timeoutMs = opts.softTimeoutMs ?? req.member.softTimeoutMs ?? DEFAULT_SOFT_TIMEOUT_MS;
@@ -170,7 +184,12 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
         const tail = stderrChunks.join('').trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
         error = `exit code ${code}${signal ? `, signal ${signal}` : ''}${tail ? ` — ${tail.slice(0, 300)}` : ''}`;
       }
-      const finalText = adapter.extractFinal(events);
+      let finalText = '';
+      try {
+        finalText = adapter.extractFinal(events);
+      } catch {
+        finalText = '';
+      }
       finish({
         status,
         exitCode: code,
@@ -189,18 +208,33 @@ export function runTurn(req: TurnRequest, opts: RunOptions = {}): TurnHandle {
       finish({ status: 'cancelled' });
       return;
     }
-    if (process.platform === 'win32') {
+    try {
+      if (process.platform === 'win32') {
+        const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        killer.on('error', () => {
+          try {
+            child?.kill();
+          } catch {}
+        });
+      } else {
+        child?.kill('SIGKILL');
+      }
+    } catch {
       try {
-        spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-      } catch {
+        child?.kill();
+      } catch {}
+    }
+    // S6 兜底：先升级强杀（3s 后 child.kill），仍不关再于 8s 后强行收尾，避免永久占用成员槽位
+    if (!cancelWatchdog) {
+      cancelWatchdog = setTimeout(() => {
+        if (done) return;
         try {
           child?.kill();
         } catch {}
-      }
-    } else {
-      try {
-        child?.kill('SIGKILL');
-      } catch {}
+        cancelWatchdog = setTimeout(() => {
+          if (!done) finish({ status: 'cancelled' });
+        }, 5000);
+      }, 3000);
     }
   };
 

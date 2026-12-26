@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { validateWorkspaceDir } from '../src/core/workspace.ts';
 import { selfCheckMembers } from '../src/core/selfcheck.ts';
 
-const O = { homedir: 'C:\\Users\\tester', platform: 'win32' };
+const O = {
+  homedir: 'C:\\Users\\tester',
+  platform: 'win32',
+  systemDirs: ['C:\\Windows', 'C:\\Program Files', 'C:\\Program Files (x86)', 'C:\\ProgramData'],
+};
 
 test('workspace: 普通子目录通过', () => {
   assert.equal(validateWorkspaceDir('C:\\Users\\tester\\proj\\ws', O).ok, true);
@@ -27,9 +31,11 @@ test('workspace: 拒绝系统目录', () => {
   assert.equal(validateWorkspaceDir('C:\\ProgramData\\x', O).ok, false);
 });
 
-test('workspace: 拒绝相对路径 / 空', () => {
+test('workspace: 拒绝相对路径 / 空 / UNC 网络路径', () => {
   assert.equal(validateWorkspaceDir('workspace/ws', O).ok, false);
   assert.equal(validateWorkspaceDir('', O).ok, false);
+  assert.equal(validateWorkspaceDir('\\\\server\\share\\ws', O).ok, false);
+  assert.equal(validateWorkspaceDir('//server/share/ws', O).ok, false);
 });
 
 test('selfcheck: 未启用成员跳过；路径非法/可执行不存在报出来', () => {

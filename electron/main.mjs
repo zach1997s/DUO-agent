@@ -15,6 +15,13 @@ import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
 const require = createRequire(import.meta.url);
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 
+// S6：单实例锁——拿不到锁立刻退出，避免第二实例把 running 改成 interrupted、共用同一 db 与工作区
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  // 同步硬退出：绝不让第二实例继续执行后面的初始化（markStaleAsInterrupted 等）
+  process.exit(0);
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PACKAGED = app.isPackaged;
@@ -24,11 +31,22 @@ const DB_FILE = path.join(DATA, 'desk.db');
 
 mkdirSync(LOGS, { recursive: true });
 
-const cfg = JSON.parse(readFileSync(path.join(ROOT, 'config', 'members.json'), 'utf8'));
-const members = cfg.members.map((m) => {
-  const cwd = PACKAGED ? path.join(DATA, 'workspaces', m.id) : m.cwd;
-  return { ...m, cwd, enabled: m.enabled !== false };
-});
+// S6：members.json 容错（缺失/截断时回退内置默认成员，不再闪退）
+function loadMembersConfig() {
+  try {
+    const cfg = JSON.parse(readFileSync(path.join(ROOT, 'config', 'members.json'), 'utf8'));
+    if (cfg && Array.isArray(cfg.members) && cfg.members.length) return cfg.members;
+  } catch (e) {
+    console.error('[config] 读取 config/members.json 失败，回退默认成员：', e?.message ?? e);
+  }
+  return ['dsh', 'codex', 'doubao'].map((id) => ({ id, name: id === 'doubao' ? '豆包' : id, engine: id }));
+}
+const members = loadMembersConfig()
+  .filter((m) => m && m.id)
+  .map((m) => {
+    const cwd = PACKAGED || !m.cwd ? path.join(DATA, 'workspaces', m.id) : m.cwd;
+    return { ...m, cwd, enabled: m.enabled !== false };
+  });
 // S4：工作区安全校验——非法工作区的成员直接停用；合法工作区自动创建
 for (const m of members) {
   if (m.enabled && !validateWorkspaceDir(m.cwd).ok) m.enabled = false;
@@ -66,6 +84,43 @@ const deliveries = new Map();
 /** turnId -> Submission */
 const subs = new Map();
 let win = null;
+let quitting = false;
+
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+});
+
+// S6：IPC 来源校验（严格 origin / 自身 dist-ui 文件）+ 统一注册入口
+function isTrustedSender(event) {
+  try {
+    const raw = event?.senderFrame?.url || '';
+    const u = new URL(raw);
+    if (u.protocol === 'file:') {
+      const p = decodeURIComponent(u.pathname).replace(/\\/g, '/').replace(/^\//, '').toLowerCase();
+      const ui = path.join(ROOT, 'dist-ui').replace(/\\/g, '/').toLowerCase();
+      return p.startsWith(ui);
+    }
+    const dev = process.env.DESK_DEV_URL;
+    if (!dev) return false;
+    try {
+      return u.origin === new URL(dev).origin;
+    } catch {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+}
+function handle(channel, fn) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) throw new Error('untrusted sender');
+    return fn(event, ...args);
+  });
+}
 
 function broadcast(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -77,7 +132,7 @@ function attachArtifacts(msgs) {
   return msgs.map((m) => (m.turnId && map[m.turnId] ? { ...m, artifacts: map[m.turnId] } : m));
 }
 
-ipcMain.handle('desk:init', () => ({
+handle('desk:init', () => ({
   rooms: store.listRooms(),
   members: members.map((m) => ({ id: m.id, name: m.name, engine: m.engine, enabled: m.enabled })),
   messages: attachArtifacts(store.listAllMessages()),
@@ -85,10 +140,10 @@ ipcMain.handle('desk:init', () => ({
   selfcheck,
 }));
 
-ipcMain.handle('desk:send', (_e, payload) => sendMessage(payload));
+handle('desk:send', (_e, payload) => sendMessage(payload));
 
 // ---------- S5 协调者：计划 JSON → 用户确认 → 派发 ----------
-ipcMain.handle('desk:plan', (_e, payload) => planGoal(payload));
+handle('desk:plan', (_e, payload) => planGoal(payload));
 
 async function planGoal(payload) {
   const goal = String(payload?.goal ?? '').trim();
@@ -104,25 +159,25 @@ async function planGoal(payload) {
   return { ok: true, plan: parsed.plan, planner: planner.id };
 }
 
-ipcMain.handle('desk:cancel', (_e, turnId) => {
+handle('desk:cancel', (_e, turnId) => {
   const sub = subs.get(String(turnId));
   if (!sub) return { ok: false, error: '没有这个运行中的任务' };
   sub.cancel();
   return { ok: true };
 });
 
-ipcMain.handle('desk:create-room', (_e, payload) => {
+handle('desk:create-room', (_e, payload) => {
   const r = store.createRoom(String(payload?.name ?? '新房间'));
   broadcast('desk:room', r);
   return r;
 });
 
-ipcMain.handle('desk:reset-session', (_e, payload) => {
+handle('desk:reset-session', (_e, payload) => {
   store.clearSession(String(payload?.roomId ?? store.listRooms()[0].id), String(payload?.memberId ?? ''));
   return { ok: true };
 });
 
-ipcMain.handle('desk:get-log', (_e, payload) => {
+handle('desk:get-log', (_e, payload) => {
   const turnId = String(payload?.turnId ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(turnId)) return { ok: false, error: '非法 turnId' };
   const f1 = path.join(LOGS, `${turnId}.jsonl`);
@@ -137,19 +192,28 @@ ipcMain.handle('desk:get-log', (_e, payload) => {
   return { ok: true, text: text.slice(0, 300000) };
 });
 
-ipcMain.handle('desk:open-artifact', (_e, payload) => {
+handle('desk:open-artifact', (_e, payload) => {
   const p = String(payload?.path ?? '');
-  if (p && existsSync(p)) {
-    shell.showItemInFolder(p);
-    return { ok: true };
-  }
-  return { ok: false, error: '文件不存在' };
+  // S6：只允许打开登记在 artifacts 表里、且落在成员工作区内的产物路径
+  if (!p || !store.isKnownArtifact(p)) return { ok: false, error: '未登记的产物路径' };
+  const inWorkspace = members.some((m) => {
+    try {
+      return path.resolve(p).toLowerCase().startsWith(path.resolve(m.cwd).toLowerCase() + path.sep);
+    } catch {
+      return false;
+    }
+  });
+  if (!inWorkspace) return { ok: false, error: '产物路径不在成员工作区内' };
+  if (!existsSync(p)) return { ok: false, error: '文件不存在' };
+  shell.showItemInFolder(p);
+  return { ok: true };
 });
 
 function sendMessage(payload) {
   const text = String(payload?.text ?? '').trim();
   const roomId = payload?.roomId ?? store.listRooms()[0].id;
   if (!text) return { ok: false, error: '空消息' };
+  if (!store.listRooms().some((r) => r.id === roomId)) return { ok: false, error: '房间不存在' };
 
   const { targets, disabled } = parseMentions(text, members);
   if (!targets.length) {
@@ -170,77 +234,112 @@ function sendMessage(payload) {
 
   const turns = [];
   for (const m of targets) {
+    // S6：spawn 前再次校验工作区（配置/链接可能在运行期被改）
+    const wsCheck = validateWorkspaceDir(m.cwd);
+    if (!wsCheck.ok) {
+      const failMsg = {
+        id: randomUUID(),
+        roomId,
+        sender: 'member',
+        memberId: m.id,
+        text: `⚠️ 工作区非法：${wsCheck.reason}`,
+        ts: Date.now(),
+        turnId: '',
+        status: 'failed',
+        durationMs: 0,
+        artifacts: [],
+      };
+      store.addMessage(failMsg);
+      broadcast('desk:message', failMsg);
+      continue;
+    }
+
     const turnId = randomUUID();
     const d = { turnId, roomId, memberId: m.id, messageId: userMsg.id, status: 'queued', text: '', tool: null, ts: Date.now() };
     deliveries.set(turnId, d);
     store.upsertDelivery({ ...d, endedAt: null, durationMs: null });
     broadcast('desk:delivery', d);
 
-    const before = snapshotDir(m.cwd);
+    // S6：sessionId 与基线快照都改在「真正拿到执行槽」时再取（onStart），不再在入队时
+    const req = { member: m, prompt: text, sessionId: null, logDir: LOGS, turnId };
+    let before = null;
 
-    const sub = scheduler.submit(
-      { member: m, prompt: text, sessionId: store.getSession(roomId, m.id), logDir: LOGS, turnId },
-      {
-        onEvent: (ev) => {
-          const cur = deliveries.get(turnId);
-          if (!cur) return;
-          if (cur.status === 'queued') {
-            cur.status = 'running';
-            store.upsertDelivery({ ...cur, endedAt: null, durationMs: null });
-            broadcast('desk:delivery', cur);
-          }
-          if (ev.kind === 'text' && !ev.partial) cur.text = ev.text;
-          if (ev.kind === 'tool_start') cur.tool = ev.name;
-          broadcast('desk:event', { turnId, memberId: m.id, ev });
-        },
+    const sub = scheduler.submit(req, {
+      onStart: () => {
+        req.sessionId = store.getSession(roomId, m.id);
+        try {
+          before = snapshotDir(m.cwd);
+        } catch {
+          before = null;
+        }
       },
-    );
+      onEvent: (ev) => {
+        const cur = deliveries.get(turnId);
+        if (!cur) return;
+        if (cur.status === 'queued') {
+          cur.status = 'running';
+          store.upsertDelivery({ ...cur, endedAt: null, durationMs: null });
+          broadcast('desk:delivery', cur);
+        }
+        if (ev.kind === 'text' && !ev.partial) cur.text = ev.text;
+        if (ev.kind === 'tool_start') cur.tool = ev.name;
+        broadcast('desk:event', { turnId, memberId: m.id, ev });
+      },
+      onFinish: (res) => finalizeTurn({ res, m, roomId, turnId, before }),
+    });
     subs.set(turnId, sub);
     turns.push(turnId);
-
-    sub.promise.then((res) => {
-      subs.delete(turnId);
-      if (res.sessionId) store.setSession(roomId, m.id, res.sessionId);
-
-      let arts = [];
-      try {
-        arts = diffSnapshots(before, snapshotDir(m.cwd));
-        if (arts.length) store.addArtifacts(turnId, arts);
-      } catch {}
-
-      const body =
-        res.status === 'done'
-          ? res.finalText
-          : res.status === 'cancelled'
-            ? res.finalText || '（已取消）'
-            : `⚠️ ${res.error || '失败'}`;
-      const memberMsg = {
-        id: randomUUID(),
-        roomId,
-        sender: 'member',
-        memberId: m.id,
-        text: body,
-        ts: Date.now(),
-        turnId,
-        status: res.status,
-        durationMs: res.durationMs,
-        artifacts: arts,
-      };
-      store.addMessage(memberMsg);
-      broadcast('desk:message', memberMsg);
-
-      const cur = deliveries.get(turnId);
-      if (cur) {
-        cur.status = res.status;
-        cur.text = body;
-        cur.durationMs = res.durationMs;
-        store.upsertDelivery({ ...cur, endedAt: Date.now(), durationMs: res.durationMs });
-        broadcast('desk:delivery', { ...cur, done: true });
-        deliveries.delete(turnId);
-      }
-    });
   }
   return { ok: true, messageId: userMsg.id, turns };
+}
+
+function finalizeTurn({ res, m, roomId, turnId, before }) {
+  subs.delete(turnId);
+  // S6：退出过程中 store 可能已关闭——只做内存清理，不再写库
+  if (quitting) {
+    deliveries.delete(turnId);
+    return;
+  }
+  if (res.sessionId) store.setSession(roomId, m.id, res.sessionId);
+
+  let arts = [];
+  try {
+    if (before) {
+      arts = diffSnapshots(before, snapshotDir(m.cwd));
+      if (arts.length) store.addArtifacts(turnId, arts);
+    }
+  } catch {}
+
+  const body =
+    res.status === 'done'
+      ? res.finalText
+      : res.status === 'cancelled'
+        ? res.finalText || '（已取消）'
+        : `⚠️ ${res.error || '失败'}`;
+  const memberMsg = {
+    id: randomUUID(),
+    roomId,
+    sender: 'member',
+    memberId: m.id,
+    text: body,
+    ts: Date.now(),
+    turnId,
+    status: res.status,
+    durationMs: res.durationMs,
+    artifacts: arts,
+  };
+  store.addMessage(memberMsg);
+  broadcast('desk:message', memberMsg);
+
+  const cur = deliveries.get(turnId);
+  if (cur) {
+    cur.status = res.status;
+    cur.text = body;
+    cur.durationMs = res.durationMs;
+    store.upsertDelivery({ ...cur, endedAt: Date.now(), durationMs: res.durationMs });
+    broadcast('desk:delivery', { ...cur, done: true });
+    deliveries.delete(turnId);
+  }
 }
 
 function createWindow() {
@@ -255,12 +354,17 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
+  // S6：禁止导航到外部页面 / 禁止开新窗口
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // S6：DESK_DEV_URL 仅允许本机 dev server，避免加载远程页面
   const devUrl = process.env.DESK_DEV_URL;
-  if (devUrl) win.loadURL(devUrl);
+  if (devUrl && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(devUrl)) win.loadURL(devUrl);
   else win.loadFile(path.join(ROOT, 'dist-ui', 'index.html'));
 
   win.webContents.once('did-finish-load', () => {
@@ -338,3 +442,15 @@ function createWindow() {
 
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());
+// S6：退出前取消所有运行中的 turn，并关闭 SQLite（WAL checkpoint）
+app.on('before-quit', () => {
+  quitting = true;
+  for (const [, sub] of subs) {
+    try {
+      sub.cancel();
+    } catch {}
+  }
+  try {
+    store.close();
+  } catch {}
+});
