@@ -7,6 +7,8 @@ import { Scheduler } from '../dist/core/queue.js';
 import { DeskStore } from '../dist/core/store.js';
 import { parseMentions } from '../dist/core/router.js';
 import { snapshotDir, diffSnapshots } from '../dist/core/artifacts.js';
+import { validateWorkspaceDir } from '../dist/core/workspace.js';
+import { selfCheckMembers } from '../dist/core/selfcheck.js';
 
 // Electron 的 ESM 主进程不提供具名导出 —— 用 createRequire 拿 CJS 的 electron API
 const require = createRequire(import.meta.url);
@@ -14,14 +16,29 @@ const { app, BrowserWindow, ipcMain, shell } = require('electron');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const DATA = path.join(ROOT, 'data');
+const PACKAGED = app.isPackaged;
+const DATA = PACKAGED ? path.join(app.getPath('userData'), 'data') : path.join(ROOT, 'data');
 const LOGS = path.join(DATA, 'logs');
 const DB_FILE = path.join(DATA, 'desk.db');
 
 mkdirSync(LOGS, { recursive: true });
 
 const cfg = JSON.parse(readFileSync(path.join(ROOT, 'config', 'members.json'), 'utf8'));
-const members = cfg.members.map((m) => ({ ...m, enabled: m.enabled !== false }));
+const members = cfg.members.map((m) => {
+  const cwd = PACKAGED ? path.join(DATA, 'workspaces', m.id) : m.cwd;
+  return { ...m, cwd, enabled: m.enabled !== false };
+});
+// S4：工作区安全校验——非法工作区的成员直接停用；合法工作区自动创建
+for (const m of members) {
+  if (m.enabled && !validateWorkspaceDir(m.cwd).ok) m.enabled = false;
+  if (m.enabled) {
+    try {
+      mkdirSync(m.cwd, { recursive: true });
+    } catch {}
+  }
+}
+const selfcheck = selfCheckMembers(members);
+for (const s of selfcheck) if (!s.ok) console.warn('[selfcheck]', s.id, s.messages.join('; '));
 
 const store = new DeskStore(DB_FILE);
 store.ensureDefaultRoom();
@@ -64,6 +81,7 @@ ipcMain.handle('desk:init', () => ({
   members: members.map((m) => ({ id: m.id, name: m.name, engine: m.engine, enabled: m.enabled })),
   messages: attachArtifacts(store.listAllMessages()),
   deliveries: [...deliveries.values()].filter((d) => d.status === 'queued' || d.status === 'running'),
+  selfcheck,
 }));
 
 ipcMain.handle('desk:send', (_e, payload) => sendMessage(payload));

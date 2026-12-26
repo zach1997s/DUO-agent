@@ -25,6 +25,7 @@ type Delivery = {
   tool?: string | null;
   done?: boolean;
 };
+type SelfCheck = { id: string; name: string; engine: string; ok: boolean; messages: string[] };
 
 const COLORS = ['#2f6fed', '#8b5cf6', '#0e9f6e', '#e0701a', '#0891b2'];
 const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
@@ -41,6 +42,7 @@ export default function App() {
   const [roomId, setRoomId] = useState('');
   const [newRoom, setNewRoom] = useState('');
   const [logView, setLogView] = useState<{ title: string; text: string } | null>(null);
+  const [selfcheck, setSelfcheck] = useState<SelfCheck[]>([]);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -50,6 +52,7 @@ export default function App() {
       setMessages(s.messages);
       setRooms(s.rooms || []);
       if (s.rooms && s.rooms[0]) setRoomId(s.rooms[0].id);
+      setSelfcheck(s.selfcheck || []);
       const map: Record<string, Delivery> = {};
       (s.deliveries || []).forEach((d: Delivery) => (map[d.turnId] = d));
       setActive(map);
@@ -209,6 +212,18 @@ export default function App() {
               </button>
             ))}
         </header>
+
+        {selfcheck.some((x) => !x.ok) && (
+          <div className="selfcheck">
+            {selfcheck
+              .filter((x) => !x.ok)
+              .map((x) => (
+                <div key={x.id}>
+                  ⚠ 自检 {x.name}：{x.messages.join('；')}
+                </div>
+              ))}
+          </div>
+        )}
 
         <div className="list" ref={listRef}>
           {shown.length === 0 && activeList.length === 0 && (

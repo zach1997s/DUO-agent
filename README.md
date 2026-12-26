@@ -11,7 +11,7 @@
 npm install        # 国内可加 --registry=https://registry.npmmirror.com
 npm run build      # 编译内核（tsc → dist/）+ 构建界面（vite → dist-ui/）
 npm start          # 打开 Electron 窗口
-npm test           # 29 条单测（node --test test/*.test.ts）
+npm test           # 35 条单测（node --test test/*.test.ts）
 ```
 
 ## 现状
@@ -19,6 +19,7 @@ npm test           # 29 条单测（node --test test/*.test.ts）
 - **S1 运行内核**：完成（见下）
 - **S2 聊天界面**：完成（Electron 45 + React 19 + Vite 8；主进程路由、斥候队列、成员页签、流式事件推送）
 - **S3 持久化与恢复**：完成（SQLite `node:sqlite`：`data/desk.db`；重启把 queued/running 标 interrupted 不重跑；产物扫描+定位；日志查看器；多房间）
+- **S4 安全加固与安装包**：完成（工作区校验；启动自检；codex 路径自动解析；electron-builder NSIS → `release\DUO-agent-Setup-0.3.0.exe`）
 
 ## S2 结构
 
@@ -58,6 +59,24 @@ npm test           # 29 条单测（node --test test/*.test.ts）
 - 真机：`@dsh 用工具在当前工作目录创建文件 test_artifact.txt…` → 7.6s 完成，产物 chip `test_artifact.txt · 6B` → `shots/s3_artifacts.png`；`data/desk.db` 落盘（rooms 1 / messages 2 / artifacts 1 / deliveries 1 / sessions 1）
 - 重启恢复：往库中塞一条 running delivery 后重启 → 旧消息+产物仍在、新增「codex 已中断（上次运行被中断）」→ `shots/s3_restart.png`；未自动重跑、未杀进程
 - 已知限制：`data/desk-store.json`（S2 遗留）不再使用；旧 sessions.json 不迁移（新库 sessions 从零开始）；`scripts/smoke.ts` 仍用 JSON 会话存储（独立于 App）
+
+**S4 结构（2026-12-27 00:35–00:44）**
+
+| 文件 | 说明 |
+|---|---|
+| `src/core/workspace.ts` | `validateWorkspaceDir()`：拒绝磁盘根目录 / 用户主目录 / `C:\Windows`、`Program Files`、`ProgramData` / 相对路径 |
+| `src/core/selfcheck.ts` | `selfCheckMembers()`：启动自检（工作区合法性与存在性、可执行文件存在性）→ 结果进 `desk:init`，UI 顶部横幅告警 |
+| `src/core/adapters/codex.ts` | `resolveCodexExe()`：Codex 更新会换 hash 目录（实测 `6345be…`→`d4f3af…`），改为扫描 `%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe` 取最新；可用 `CODEX_EXE` 覆盖 |
+| `electron/main.mjs` | 打包态：数据目录改为 `%APPDATA%\duo-agent-desk\data`（userData/data）、成员 cwd 用 `data\workspaces\<id>`；非打包态仍用项目内 `data/`；非法工作区成员自动停用 |
+| `package.json` | `build` 配置：appId `com.duoagent.desk`，productName `DUO-agent`，NSIS（可改安装目录、桌面/开始菜单快捷方式），artifact `release\DUO-agent-Setup-<ver>.exe` |
+
+**S4 实测**
+
+- 单测 **35/35**（新增 security 6 条：workspace 5 + selfcheck 1）
+- 打包：`electron-builder --win nsis --x64` 成功，产物 `release\DUO-agent-Setup-0.3.0.exe`（121,586,507 B，**无签名**，安装时 SmartScreen 会提示）；`release\` 已加 .gitignore
+- 打包版真机运行：`@codex 只回复一个字：好` → 17.8s 回「好」→ `shots/s4_packaged_chat.png`；数据落在 `%APPDATA%\duo-agent-desk\data`（desk.db/logs/workspaces）
+- 自检生效案例：打包后首跑捕获到 Codex 更新换路径（原硬编码 6345be… 失效），随之加 `resolveCodexExe()`
+- 构建依赖镜像：`ELECTRON_MIRROR` + `ELECTRON_BUILDER_BINARIES_MIRROR` 指向 npmmirror
 
 ## S1 原始内容（保留）
 
@@ -103,8 +122,8 @@ node scripts/smoke.ts dsh "..." --new
 - 踩到并修掉的坑：**codex `exec resume` 不接受 `--color`**（首轮 exec 可以）；`resume` 也无 `-s`/`-C`，sandbox 由 `-c windows.sandbox="unelevated"` + 当前 cwd 决定
 - 日志：`data/logs/<turnId>.jsonl`（原始 stdout）+ `<turnId>.stderr.txt`
 
-## 还没做（S4+）
+## 还没做（S5+）
 
-- **S4**：安全加固（工作区路径校验：拒根目录/主目录/系统目录）、启动自检、NSIS 安装包（electron-builder）
 - WorkBuddy 成员接入（等 `CODEBUDDY_API_KEY` 或官方开放 CLI）
 - 协调者（S5，可选）：结构化计划 JSON + 用户确认后派发
+- 代码签名（消除 SmartScreen 提示）、自动更新

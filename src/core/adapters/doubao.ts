@@ -1,7 +1,7 @@
 import type { Adapter, NormalizedEvent, TurnRequest } from '../types.ts';
 import { safeParseJson } from '../types.ts';
 
-const DEFAULT_DOUBAO_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\doubao_cli\\app\\current\\doubao.exe';
+export const DEFAULT_DOUBAO_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\doubao_cli\\app\\current\\doubao.exe';
 
 /**
  * 豆包 Doubao CLI 2.41.1（已实测）

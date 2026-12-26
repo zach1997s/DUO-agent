@@ -1,7 +1,30 @@
 import type { Adapter, NormalizedEvent, TurnRequest } from '../types.ts';
 import { safeParseJson } from '../types.ts';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
 
-const DEFAULT_CODEX_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\OpenAI\\Codex\\bin\\6345be12207e4cb0\\codex.exe';
+export const DEFAULT_CODEX_EXE = 'C:\\Users\\Lenovo\\AppData\\Local\\OpenAI\\Codex\\bin\\6345be12207e4cb0\\codex.exe';
+
+/**
+ * 解析 codex.exe 路径：Codex 桌面版更新会换 hash 目录（实测 6345be… → d4f3af…），
+ * 所以不能把某个 hash 目录写死。优先 CODEX_EXE 环境变量 → <LOCALAPPDATA>/OpenAI/Codex/bin/<hash>/codex.exe（按修改时间最新）→ 旧默认值。
+ */
+export function resolveCodexExe(): string {
+  const envExe = process.env.CODEX_EXE;
+  if (envExe && existsSync(envExe)) return envExe;
+  try {
+    const base = path.join(process.env.LOCALAPPDATA || '', 'OpenAI', 'Codex', 'bin');
+    const hits: { p: string; m: number }[] = [];
+    for (const d of readdirSync(base, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      const p = path.join(base, d.name, 'codex.exe');
+      if (existsSync(p)) hits.push({ p, m: statSync(p).mtimeMs });
+    }
+    hits.sort((a, b) => b.m - a.m);
+    if (hits.length) return hits[0].p;
+  } catch {}
+  return DEFAULT_CODEX_EXE;
+}
 
 /**
  * codex（codex-cli 0.179.0-alpha.5.1）
@@ -16,7 +39,7 @@ export const codexAdapter: Adapter = {
   engine: 'codex',
 
   buildInvocation(req: TurnRequest) {
-    const exe = req.member.exe ?? DEFAULT_CODEX_EXE;
+    const exe = req.member.exe ?? resolveCodexExe();
     const common = [
       '--skip-git-repo-check',
       '--json',

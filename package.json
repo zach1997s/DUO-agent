@@ -1,9 +1,10 @@
 {
-  "name": "agent-desk",
-  "version": "0.2.0",
+  "name": "duo-agent-desk",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "本地多 agent 聊天调度台（S2 聊天界面）",
+  "description": "DUO-agent 调度台：本地多 agent 聊天调度台（Electron）",
+  "author": "zach1997s",
   "main": "electron/main.mjs",
   "scripts": {
     "test": "node --test test/*.test.ts",
@@ -11,17 +12,49 @@
     "build:core": "tsc -p tsconfig.json",
     "build:ui": "vite build",
     "build": "npm run build:core && npm run build:ui",
-    "start": "electron ."
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.duoagent.desk",
+    "productName": "DUO-agent",
+    "artifactName": "DUO-agent-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-ui/**/*",
+      "electron/**/*",
+      "config/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DUO-agent"
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  }
+  "dependencies": {}
 }
