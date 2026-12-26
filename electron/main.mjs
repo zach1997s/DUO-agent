@@ -10,6 +10,7 @@ import { snapshotDirAsync, diffSnapshots } from '../dist/core/artifacts.js';
 import { validateWorkspaceDir } from '../dist/core/workspace.js';
 import { selfCheckMembers } from '../dist/core/selfcheck.js';
 import { buildPlannerPrompt, parsePlan } from '../dist/core/planner.js';
+import { withGroupContext } from '../dist/core/context.js';
 
 // Electron 的 ESM 主进程不提供具名导出 —— 用 createRequire 拿 CJS 的 electron API
 const require = createRequire(import.meta.url);
@@ -247,6 +248,8 @@ function sendMessage(payload) {
   };
   // S9：发给成员的正文去掉 @提及（@ 只是路由标记；原样给会把 dsh 带偏成"子代理"口径）
   const memberPrompt = stripMentions(text, members) || text;
+  // S11：房间历史快照（用于给每个成员附上"其他成员近期发言"做参考）
+  const roomHistory = store.listMessages(roomId);
   store.addMessage(userMsg);
   broadcast('desk:message', userMsg);
 
@@ -279,7 +282,10 @@ function sendMessage(payload) {
     broadcast('desk:delivery', d);
 
     // S6：sessionId 与基线快照都改在「真正拿到执行槽」时再取（onStart），不再在入队时
-    const req = { member: m, prompt: memberPrompt, sessionId: null, logDir: LOGS, turnId };
+    const others = roomHistory
+      .filter((x) => x.sender === 'member' && x.memberId && x.memberId !== m.id)
+      .map((x) => ({ name: members.find((mm) => mm.id === x.memberId)?.name || x.memberId, text: x.text || '' }));
+    const req = { member: m, prompt: withGroupContext(memberPrompt, others), sessionId: null, logDir: LOGS, turnId };
     let before = null;
 
     const sub = scheduler.submit(req, {

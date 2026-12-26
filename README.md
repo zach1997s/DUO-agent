@@ -27,6 +27,7 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **S7 P1 修复**：完成（async 快照、events 上限、IN 分片、AppData 拒入、doubao 权限可配、规划可取消；版本 0.4.1）
 - **S8 WorkBuddy 成员接入**：完成（官方 WorkBuddy Code CLI 2.192.0 登录后可用；`src/core/adapters/workbuddy.ts` 真实现；成员 enabled；版本 0.5.0）
 - **S10 对话修正**：完成（@提及剥离后再发给成员——修 dsh「子代理树」怪回复；WorkBuddy 收到 result 即收尾——64s→几秒；版本 0.5.3）
+- **S11 轻量群聊共享上下文**：完成（发消息给成员时自动附上「其他成员近期发言」最近 6 条/每条 ≤500 字，供参考不必回应；版本 0.6.0）
 
 ## S2 结构
 
@@ -144,6 +145,15 @@ npm test           # 44 条单测（node --test test/*.test.ts）
 - **dsh 回复怪异**（"`@workbuddy`…不在这个子代理树里"）：群消息带 @提及 被原样转发，dsh 把自己的 subagent 语法套上去了。修：`stripMentions()`（router.ts）发给成员前剥掉 `@id/@name/@all`（未知 @ 与邮箱不动；消息记录仍保留原文）；`main.sendMessage` 用剥后文本作 memberPrompt；router 单测 +1（5 断言）
 - **WorkBuddy 慢（~64s）**：日志时间戳分解 —— 其 API 用时仅 3–4s，但 `result` 事件后 CLI 还要 ~45–60s 才退出 + 启动 ~14s。修：`Adapter.finishOnFinal`（类型）+ runner：收到 final 文本事件 1.2s 后 `taskkill /T /F` 收尾、按 done 结束；workbuddy 适配器置 `finishOnFinal: true`
 - 测试 47/47
+
+## S11 轻量群聊共享上下文（2026-12-27 03:23–03:30，v0.6.0）
+
+- 需求：新建房间里四个 agent 原本互相看不见（各自独立会话）；选 A 方案「轻量共享」。
+- `src/core/context.ts`：`withGroupContext(basePrompt, others, maxOthers=6, maxChars=500)` → 产出
+  `【群聊背景：以下是同房间其他成员近期的发言，仅供参考，不必逐条回应】` + 逐行 `- 名字：文本` + `【你收到的消息】` + 原消息；
+- `main.sendMessage`：取同房间历史里的 member 回复（排除目标成员自己的）→ 附上下文后作为该成员的 prompt；只带纯文本（不含思考/工具过程）；房间无他人回复时不附。
+- 原生 session 仍各自独立（附的是摘要式背景，不是共享历史）。
+- 测试 50/50（+context 3 条）。
 
 ## S1 原始内容（保留）
 
